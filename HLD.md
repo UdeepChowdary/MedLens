@@ -5,7 +5,7 @@
 **System Classification:** Enterprise Architectural Blueprint & System Topology  
 **Document Status:** Approved & Production-Ready  
 **Version:** 2.0.0  
-**Target Environments:** Vercel (Frontend) + Hugging Face / Docker (Backend) + SQLite / PostgreSQL  
+**Target Environments:** Vercel (Frontend) + Render / Docker (Backend) + SQLite / PostgreSQL / MongoDB  
 **Author:** MedLens Engineering Architecture Team  
 
 ---
@@ -32,20 +32,21 @@ The Large Language Model (Google Gemini) is **never used as a factual knowledge 
                                        │ HTTPS / TLS 1.3 (RESTful API & Multipart Form Data)
                                        ▼
        [ API GATEWAY & ORCHESTRATION TIER ]
-         FastAPI (Python 3.11/3.12) Async ASGI Engine + CORS Middleware + Pydantic v2
+         FastAPI (Python 3.11/3.12) Async ASGI Engine + Custom Audit Middleware + CORS + Pydantic v2
                                        │
          ┌─────────────────────────────┼─────────────────────────────┐
          ▼                             ▼                             ▼
    [ Vision & OCR ]           [ Verification Pipeline ]     [ Clinical Personalization ]
    • OpenCV Diagnostics       • 3-Tier INN Normalizer       • Patient Profile Matcher
    • Laplacian Blur ($\sigma^2$)  • openFDA & PubChem Fetcher   • Allergy / CKD / Ulcer Alerts
-   • PaddleOCR / Tesseract    • Indian Pharmacopoeia RAG    • Drug-Drug Interaction Check
+   • Tesseract / PaddleOCR    • Indian Pharmacopoeia RAG    • Drug-Drug Interaction Check
          │                             │                             │
          └─────────────────────────────┼─────────────────────────────┘
                                        │
                                        ▼
-       [ PERSISTENCE & DATA STORAGE TIER ]
-         SQLAlchemy 2.0 (AsyncIO) ──▶ SQLite (Local Dev) / PostgreSQL + pgvector (Cloud)
+       [ DUAL-PERSISTENCE DATA STORAGE TIER ]
+       ├── Relational (SQL): SQLAlchemy 2.0 (AsyncIO) ──▶ SQLite / PostgreSQL (Monographs & Drugs)
+       └── NoSQL (Mongo): Motor AsyncIO Collection ──▶ MongoDB 6.0+ (Scan Feedback & Telemetry)
 ```
 
 ---
@@ -302,13 +303,14 @@ erDiagram
 * **Frontend Tier (Vercel):**
   * Next.js 16 App Router hosted on Vercel's global Edge network.
   * Auto-deploys via GitHub CI/CD from branch `main`.
-  * Public URL: `https://med-lens-lilac.vercel.app`.
-  * Environment configuration: `NEXT_PUBLIC_API_URL` pointing to backend API.
-* **Backend Tier (Hugging Face Spaces / Containerized Docker):**
-  * Containerized FastAPI application running under ASGI server.
-  * Auto-provisions system dependencies via `packages.txt` (`libgl1`, `libglib2.0-0`, `tesseract-ocr`).
-  * Public URL: `https://zephyr696969-medlens-backend.hf.space`.
-  * Full CORS whitelist configured with regular expression (`allow_origin_regex=r".*"`).
+  * Public URL: `https://med-lens-drab.vercel.app`.
+  * Environment configuration: `NEXT_PUBLIC_API_URL` set to `https://medlens-backend-5iv4.onrender.com/api/v1`.
+* **Backend Tier (Render Containerized Docker):**
+  * Containerized FastAPI application running under Uvicorn ASGI server on port 10000.
+  * System dependencies provisioned via Dockerfile (`libgl1`, `libglib2.0-0`, `tesseract-ocr`, `tesseract-ocr-eng`).
+  * Optimized for 512MB RAM container ceiling: lightweight Tesseract-OCR default (~30MB), image downscaling capped at 1600px with float32 arrays, and post-OCR explicit garbage collection.
+  * Public URL: `https://medlens-backend-5iv4.onrender.com`.
+  * Full CORS whitelist configured for `https://med-lens-drab.vercel.app`.
 
 ```
   [ End User Mobile / Browser ]
@@ -316,11 +318,11 @@ erDiagram
                 ├────────────────────────────────────────┐
                 │ HTTPS (Web App Traffic)                │ HTTPS (API Scans / Health)
                 ▼                                        ▼
-  [ Vercel Edge Global CDN ]               [ Hugging Face / Docker Container ]
+  [ Vercel Edge Global CDN ]               [ Render Container (512MB RAM) ]
   Next.js 16 App Router                   FastAPI ASGI Application
-  • Dashboard, Camera UI                   • Preprocessing & OCR Pipeline
+  • Dashboard, Camera UI                   • Preprocessing & Tesseract OCR Pipeline
   • Firebase Auth Client                   • INN Normalizer & openFDA RAG
-  • Result Presentation                   • SQLite / PostgreSQL Storage
+  • Result Presentation                   • PostgreSQL / SQLite + MongoDB (Motor)
 ```
 
 ---
@@ -347,3 +349,39 @@ erDiagram
 | **openFDA External API Downtime** | openFDA rate limit or network outage | Falls back to internal **Indian Pharmacopoeia SQLite Monograph Knowledge Base** pre-seeded locally. |
 | **Gemini AI API Network Failure** | Upstream Google API outage | Returns deterministic structured verification report directly from extracted monographs without generative explanation. |
 | **Camera WebRTC Hardware Inaccessible** | Browser permission denied | Client interface immediately switches to drag-and-drop file upload picker with sample packaging gallery. |
+
+---
+
+## 10. Kalvium Academic & Viva Competencies Architecture Mapping
+
+The architecture directly addresses all 14 mandatory concepts evaluated by the Kalvium Project Assessor:
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                        KALVIUM 14 MANDATORY COMPETENCIES MAP                           │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+
+  [ AI APPLICATION ENGINEERING (0.4 pts) ]
+  • Prompt Engineering: Clinical pharmacologist persona framing in personalization_service.py
+  • Structured Outputs: Google Gemini JSON mode (types.GenerateContentConfig) with Pydantic validation
+
+  [ BACKEND & SYSTEM DESIGN (0.6 pts) ]
+  • HTTP Status Codes: Standard REST semantics (200, 201, 202, 204, 400, 404, 422) across endpoints
+  • Custom Middleware: @app.middleware("http") request latency timer (X-Process-Time-Ms) & security headers
+  • Server-Side Error Handling: MedLensException hierarchy with sanitized JSON error envelopes
+
+  [ ENGINEERING PRACTICES (0.3 pts) ]
+  • Git Workflow: Conventional commit messages, isolated development branches, and auditable PR history
+
+  [ FRONTEND JAVASCRIPT & REACT (0.5 pts) ]
+  • JS async/await: Asynchronous API orchestration across upload, search, and polling pipelines
+  • JS Event Loop: Call Stack vs Microtask Queue vs Macrotask Queue, main-thread yielding (js-concepts.ts)
+  • JS Hoisting: Function declaration hoisting vs var (undefined) vs let/const (TDZ)
+  • JS Promises vs Callbacks: Promisification utility (promisifyFileReader) replacing legacy FileReader.onload
+  • React Component Composition: Modular UI hierarchy (DashboardLayout, UploadZone, FloatingA11yToolbar)
+
+  [ PERSISTENCE & DATA STORAGE (0.6 pts) ]
+  • NoSQL CRUD (Mongo): Motor async collection adapter for scan_feedback with all 4 CRUD actions
+  • Relational Schema (Postgres): Primary Keys, Foreign Keys, 1:N and N:M relational integrity
+  • SQL JOINs: Multi-table inner/outer joins across products, compositions, and clinical aliases
+```

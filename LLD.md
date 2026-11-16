@@ -427,3 +427,85 @@ def test_laplacian_blur_detection_blurred():
     variance = preprocessor.compute_blur_variance(blurred_img)
     assert variance < 10.0, f"Expected blurred variance < 10, got {variance}"
 ```
+
+---
+
+## 9. NoSQL Document Storage & MongoDB CRUD Layer (Kalvium: NoSQL)
+
+### 9.1 Data Model & Collection Schema (`scan_feedback`)
+Unstructured patient and pharmacist scan feedback, telemetry data, and verification ratings are stored in MongoDB:
+
+```json
+{
+  "_id": "550e8400-e29b-41d4-a716-446655440000",
+  "analysis_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "medicine_name": "Paracetamol 500mg",
+  "rating": 5,
+  "comment": "Accurate detection of active pharmaceutical salt.",
+  "category": "accuracy",
+  "is_verified_by_pharmacist": true,
+  "status": "pending",
+  "created_at": "2026-11-16T12:00:00Z",
+  "updated_at": "2026-11-16T12:00:00Z"
+}
+```
+
+### 9.2 Asynchronous CRUD Repository Implementation (`app.database.mongodb`)
+
+```python
+class MongoFeedbackRepository:
+    """Encapsulates full NoSQL CRUD operations for MongoDB 'scan_feedback' collection."""
+
+    COLLECTION_NAME = "scan_feedback"
+
+    async def create(self, doc_data: Dict[str, Any]) -> Dict[str, Any]:
+        """CRUD: CREATE - insert_one with UUID4 and UTC timestamp."""
+        ...
+
+    async def get_by_id(self, doc_id: str) -> Optional[Dict[str, Any]]:
+        """CRUD: READ - find_one by document ID."""
+        ...
+
+    async def list_all(self, category: Optional[str] = None, skip: int = 0, limit: int = 50) -> List[Dict[str, Any]]:
+        """CRUD: READ - find with category filtering, skip, and limit pagination."""
+        ...
+
+    async def update(self, doc_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """CRUD: UPDATE - update_one with $set and updated_at timestamp."""
+        ...
+
+    async def delete(self, doc_id: str) -> bool:
+        """CRUD: DELETE - delete_one matching document."""
+        ...
+```
+
+---
+
+## 10. Custom Middleware & Request Performance Tracking (Kalvium: Middleware)
+
+MedLens registers custom HTTP middleware in `app.main:create_application()`:
+
+```python
+@app.middleware("http")
+async def request_performance_and_audit_middleware(request: Request, call_next):
+    """Measures request duration, attaches audit headers, and enforces security headers."""
+    import time
+    start_time = time.perf_counter()
+    response = await call_next(request)
+    process_time_ms = (time.perf_counter() - start_time) * 1000.0
+    response.headers["X-Process-Time-Ms"] = f"{process_time_ms:.2f}"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+```
+
+---
+
+## 11. Frontend JavaScript Architecture & Core Concepts (Kalvium: Frontend)
+
+Located in `frontend/lib/js-concepts.ts`:
+
+1. **Event Loop Mechanics:** Explains and implements Call Stack $\rightarrow$ Microtask Queue (`queueMicrotask`, Promises) $\rightarrow$ Macrotask Queue (`setTimeout`), providing `yieldToEventLoop()` to release main-thread time slices during camera processing.
+2. **Hoisting Mechanics:** Details the difference between function declaration hoisting, `var` hoisting (`undefined`), and `let`/`const` block-scoping within the Temporal Dead Zone (TDZ).
+3. **Promises vs Callbacks (Promisification):** Implements `promisifyFileReader(file: File): Promise<string>` to convert legacy callback-based `FileReader.onload` into modern async/await Promise chains.
+

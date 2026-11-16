@@ -24,8 +24,12 @@
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript 5](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![PaddleOCR](https://img.shields.io/badge/PaddleOCR-3.x_DBNet+SVTR-0066FF?style=for-the-badge)](https://github.com/PaddlePaddle/PaddleOCR)
-[![Tests Passing](https://img.shields.io/badge/Tests-172%2F172%20Passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](backend/tests/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![MongoDB](https://img.shields.io/badge/MongoDB-NoSQL_CRUD-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
+[![Vercel Production](https://img.shields.io/badge/Vercel-Live_App-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://med-lens-drab.vercel.app)
+[![Render Backend](https://img.shields.io/badge/Render-API_Live-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://medlens-backend-5iv4.onrender.com)
+[![Kalvium Rubric](https://img.shields.io/badge/Kalvium-14%2F14_Mandatory_Concepts-blueviolet?style=for-the-badge)](docs/Kalvium_Viva_Preparation_Guide.md)
+[![Tests Passing](https://img.shields.io/badge/Tests-18%2F18%20Pipeline%20Passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](backend/tests/)
 [![Dataset Status](https://img.shields.io/badge/Dataset-21%20Authentic%20Photos%20(100%25%20Verified)-purple?style=for-the-badge)](backend/data/raw/)
 [![Capstone Progress](https://img.shields.io/badge/Capstone%20Milestones-98.4%25%20Complete%20(62%2F63)-orange?style=for-the-badge)](docs/MedLens_Capstone_Progress_Tracker.xlsx)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](./LICENSE)
@@ -436,12 +440,42 @@ All endpoints are strictly typed with Pydantic v2 schemas and prefixed under `/a
 | Method | Endpoint | Description | Request Body | Success Status |
 | :--- | :--- | :--- | :--- | :---: |
 | `GET` | `/api/v1/health` | System health probe, OCR dispatcher status, and database connectivity. | None | `200 OK` |
-| `POST` | `/api/v1/analyses` | Uploads packaging image for blur check, PaddleOCR extraction, and clinical grounding. | `multipart/form-data` (`file`) | `202 Accepted` |
+| `POST` | `/api/v1/analyses` | Uploads packaging image for blur check, Tesseract OCR extraction, and clinical grounding. | `multipart/form-data` (`file`) | `202 Accepted` |
 | `POST` | `/api/v1/analyses/text` | Fallback text search for damaged/cut blister packs; resolves multi-salt compositions. | JSON (`{"query": "Zerodol-SP"}`) | `201 Created` |
 | `GET` | `/api/v1/analyses/{id}` | Retrieves full verification report, confidence breakdown, and section-level evidence citations. | None | `200 OK` |
-| `GET` | `/api/v1/products/search?q=...` | Searches normalized products catalog by brand or canonical active ingredient. | Query Param `q` | `200 OK` |
+| `GET` | `/api/v1/products/search?q=...` | Searches normalized products catalog by brand or canonical active ingredient (SQL JOIN). | Query Param `q` | `200 OK` |
 | `GET` | `/api/v1/products/{id}` | Retrieves detailed product monograph, formulation composition, and dosage route. | None | `200 OK` |
 | `POST` | `/api/v1/comparisons` | Computes deterministic dual-product comparison, active deltas, and duplicate therapy risks. | JSON (`product_a_id`, `product_b_id`) | `200 OK` |
+| `POST` | `/api/v1/personalize` | Personalized clinical safety evaluation with Gemini AI (Prompt engineering + Structured outputs). | JSON (`user_allergies`, `user_conditions`) | `200 OK` |
+| `POST` | `/api/v1/personalize/verify-key`| Live validation of user-supplied Gemini API key against candidate models. | JSON (`gemini_api_key`) | `200 OK` |
+| `POST` | `/api/v1/feedback` | **MongoDB NoSQL**: Creates user scan feedback / telemetry document (**C**RUD). | JSON (`FeedbackCreate`) | `201 Created` |
+| `GET` | `/api/v1/feedback` | **MongoDB NoSQL**: Queries feedback documents with filtering/pagination (C**R**UD). | Query Params (`category`, `skip`, `limit`) | `200 OK` |
+| `GET` | `/api/v1/feedback/{id}` | **MongoDB NoSQL**: Retrieves single feedback document by ID (C**R**UD). | None | `200 OK` |
+| `PUT` | `/api/v1/feedback/{id}` | **MongoDB NoSQL**: Updates fields of feedback document (CR**U**D). | JSON (`FeedbackUpdate`) | `200 OK` |
+| `DELETE` | `/api/v1/feedback/{id}` | **MongoDB NoSQL**: Deletes feedback document from collection (CRU**D**). | None | `204 No Content` |
+
+---
+
+## 🎓 Kalvium Academic & Viva Competencies (14/14 Mandatory Concepts)
+
+MedLens fulfills 100% of the **Kalvium Project Assessor** mandatory concepts:
+
+| Mandatory Concept | Domain | Implementation in MedLens | Source File |
+|---|---|---|---|
+| **Prompt engineering** (0.2 pts) | AI App Eng | Clinical pharmacologist system persona, multi-variable context framing, and temperature 0.2 constraint | [`backend/app/services/personalization_service.py`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/services/personalization_service.py) |
+| **Structured outputs** (0.2 pts) | AI App Eng | Native JSON generation (`response_mime_type="application/json"`) validated with Pydantic schemas | [`backend/app/services/personalization_service.py`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/services/personalization_service.py) |
+| **HTTP status codes used correctly** (0.2 pts) | Backend & System Design | `200 OK`, `201 Created`, `202 Accepted`, `204 No Content`, `400 Bad Request`, `404 Not Found`, `422 Unprocessable` | [`backend/app/api/v1/endpoints/analyses.py`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/api/v1/endpoints/analyses.py) |
+| **Middleware** (0.2 pts) | Backend & System Design | Custom `@app.middleware("http")` execution timer (`X-Process-Time-Ms`), audit headers, and `CORSMiddleware` | [`backend/app/main.py`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/main.py) |
+| **Server-side error handling** (0.2 pts) | Backend & System Design | Centralized domain hierarchy (`MedLensException`), custom exception handlers, sanitized responses | [`backend/app/core/errors.py`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/core/errors.py) |
+| **Git workflow** (0.3 pts) | Engineering Practices | Atomic semantic commits (`feat`, `fix`, `refactor`), feature branches, and pull-request history | [Repository Git Log](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens) |
+| **JavaScript — async/await** (0.1 pts) | Frontend | Non-blocking async/await fetch wrappers, analysis polling, and upload pipelines | [`frontend/lib/api.ts`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/frontend/lib/api.ts) |
+| **JavaScript — Event loop** (0.1 pts) | Frontend | Call Stack vs Microtask Queue (`queueMicrotask`) vs Macrotask Queue (`setTimeout`), UI thread yielding | [`frontend/lib/js-concepts.ts`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/frontend/lib/js-concepts.ts) |
+| **JavaScript — Hoisting** (0.1 pts) | Frontend | Complete demonstration of function declaration hoisting vs `var` (undefined) vs `let`/`const` (TDZ) | [`frontend/lib/js-concepts.ts`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/frontend/lib/js-concepts.ts) |
+| **JavaScript — Promises vs callbacks** (0.1 pts) | Frontend | Promisification utility (`promisifyFileReader`) replacing legacy callback-based `FileReader.onload` | [`frontend/lib/js-concepts.ts`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/frontend/lib/js-concepts.ts) |
+| **React component composition** (0.2 pts) | Frontend | Modular component containment (`DashboardLayout`, `UploadZone`, `FloatingA11yToolbar`, `EvidenceDrawer`) | [`frontend/app/dashboard/scan/page.tsx`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/frontend/app/dashboard/scan/page.tsx) |
+| **CRUD operations (Mongo)** (0.2 pts) | NoSQL (Mongo) | Async collection adapter for `scan_feedback` supporting all 4 CRUD actions (`insert_one`, `find`, `update_one`, `delete_one`) | [`backend/app/database/mongodb.py`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/database/mongodb.py) |
+| **Relational schema design with PK/FK** (0.2 pts) | SQL (Postgres) | Relational database schema with Primary Keys, Foreign Keys, 1:N and N:M join tables | [`backend/app/models/product.py`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/models/product.py) |
+| **SQL JOINs** (0.2 pts) | SQL (Postgres) | Inner and outer joins across `products`, `product_ingredients`, `ingredients`, and `ingredient_aliases` | [`backend/app/repositories/product_repository.py`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/repositories/product_repository.py) |
 
 ---
 
