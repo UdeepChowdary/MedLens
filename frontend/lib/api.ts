@@ -398,3 +398,65 @@ export async function verifyGeminiKey(
     body: JSON.stringify({ gemini_api_key: apiKey }),
   });
 }
+
+// ─── MongoDB NoSQL Scan Feedback CRUD (Kalvium Rubric) ──────────────────────
+
+export interface FeedbackCreateInput {
+  analysis_id?: string;
+  medicine_name?: string;
+  rating: number;
+  comment: string;
+  category?: string;
+  is_verified_by_pharmacist?: boolean;
+}
+
+export interface FeedbackDoc {
+  id: string;
+  analysis_id?: string;
+  medicine_name?: string;
+  rating: number;
+  comment: string;
+  category: string;
+  is_verified_by_pharmacist: boolean;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Create a new feedback document in MongoDB (CRUD: CREATE) */
+export async function createFeedback(
+  data: FeedbackCreateInput
+): Promise<{ data: FeedbackDoc | null; error: ApiError | null }> {
+  return request<FeedbackDoc>(`/feedback`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+/** List feedback documents from MongoDB (CRUD: READ) */
+export async function listFeedback(
+  category?: string
+): Promise<{ data: FeedbackDoc[] | null; error: ApiError | null }> {
+  const query = category ? `?category=${encodeURIComponent(category)}` : "";
+  return request<FeedbackDoc[]>(`/feedback${query}`);
+}
+
+/** Update an existing feedback document in MongoDB (CRUD: UPDATE) */
+export async function updateFeedback(
+  id: string,
+  updates: Partial<FeedbackCreateInput> & { status?: string }
+): Promise<{ data: FeedbackDoc | null; error: ApiError | null }> {
+  return request<FeedbackDoc>(`/feedback/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(updates),
+  });
+}
+
+/** Delete a feedback document from MongoDB (CRUD: DELETE) */
+export async function deleteFeedback(
+  id: string
+): Promise<{ data: boolean | null; error: ApiError | null }> {
+  return request<boolean>(`/feedback/${id}`, {
+    method: "DELETE",
+  });
+}

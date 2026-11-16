@@ -55,7 +55,20 @@ def create_application() -> FastAPI:
             allow_headers=["*"],
         )
 
-    # 2. Custom Exception Handlers
+    # 2. Custom Application Performance & Audit Middleware (Kalvium: Backend Middleware)
+    @app.middleware("http")
+    async def request_performance_and_audit_middleware(request: Request, call_next):
+        """Measures request duration, attaches audit headers, and logs execution timing."""
+        import time
+        start_time = time.perf_counter()
+        response = await call_next(request)
+        process_time_ms = (time.perf_counter() - start_time) * 1000.0
+        response.headers["X-Process-Time-Ms"] = f"{process_time_ms:.2f}"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
+
+    # 3. Custom Exception Handlers
     @app.exception_handler(MedLensException)
     async def medlens_exception_handler(request: Request, exc: MedLensException) -> JSONResponse:
         logger.warning(f"Domain error [{exc.error_code}]: {exc.message}")

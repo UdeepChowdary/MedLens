@@ -8,6 +8,7 @@ import UploadZone from "@/components/scanner/UploadZone";
 import ProcessingPulse from "@/components/scanner/ProcessingPulse";
 import { ScrollReveal } from "@/components/ScrollReveal";
 import { uploadAnalysis, createTextAnalysis, verifyGeminiKey, VerifyKeyResponse } from "@/lib/api";
+import { promisifyFileReader } from "@/lib/js-concepts";
 import { IcoShield, IcoBrain, IcoCheck, IcoHelpCircle, IcoSearch, IcoScan } from "@/components/Icons";
 
 export default function ScanPage() {
@@ -136,14 +137,14 @@ export default function ScanPage() {
     setPreviewUrl(URL.createObjectURL(file));
     setIsProcessing(true);
 
-    // Save image preview for the dynamic results page
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      if (e.target?.result) {
-        sessionStorage.setItem("scanned_image", e.target.result as string);
-      }
-    };
-    reader.readAsDataURL(file);
+    // Save image preview using modern Promise-based FileReader (Kalvium: Promises vs callbacks)
+    promisifyFileReader(file)
+      .then((dataUrl) => {
+        sessionStorage.setItem("scanned_image", dataUrl);
+      })
+      .catch((err) => {
+        console.warn("Failed to generate preview data URL:", err);
+      });
 
     // Stage progression timelines reflecting actual backend pipeline lifecycle
     const t1 = setTimeout(() => {

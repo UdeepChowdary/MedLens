@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     ]
     MAX_UPLOAD_SIZE_MB: int = 15
     DATABASE_URL: str = "sqlite+aiosqlite:///./medlens.db"
+    MONGODB_URL: str = "mongodb://localhost:27017"
+    MONGODB_DB_NAME: str = "medlens_nosql"
     FIREBASE_PROJECT_ID: str = "medlens-8e318"
 
     @field_validator("CORS_ORIGINS", mode="before")
