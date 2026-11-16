@@ -73,7 +73,7 @@ class ImagePreprocessor:
         self,
         blur_threshold: float = 100.0,
         contrast_threshold: float = 20.0,
-        max_dimension: int = 2400,
+        max_dimension: int = 1600,
     ):
         self.blur_threshold = blur_threshold
         self.contrast_threshold = contrast_threshold
@@ -127,7 +127,7 @@ class ImagePreprocessor:
 
         try:
             import cv2
-            laplacian = cv2.Laplacian(gray_array.astype(np.float64), cv2.CV_64F)
+            laplacian = cv2.Laplacian(gray_array.astype(np.float32), cv2.CV_32F)
             return float(laplacian.var())
         except (ImportError, AttributeError):
             # Discrete 2D Laplacian convolution with standard 4-neighbor kernel
@@ -194,9 +194,9 @@ class ImagePreprocessor:
         # Resize if oversized
         oriented_img = self.resize_if_needed(oriented_img)
 
-        # Convert to grayscale array for diagnostics
+        # Convert to grayscale array for diagnostics (float32 to minimize memory usage)
         gray_pil = oriented_img.convert("L")
-        gray_arr = np.array(gray_pil, dtype=np.float64)
+        gray_arr = np.array(gray_pil, dtype=np.float32)
 
         # Compute quality metrics
         blur_score = self.calculate_blur_score(gray_arr)

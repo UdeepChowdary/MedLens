@@ -16,13 +16,13 @@ numpy>=1.26.0
 pillow>=10.0.0
 openpyxl>=3.1.0
 
-# Pretrained OCR Engines (ML-026, ML-027)
-# Primary Engine: Baidu PaddleOCR (DBNet detection + SVTR/CRNN recognition)
-paddlepaddle>=3.0.0
-paddleocr>=3.7.0
-
-# Optional Fallback Engine: Google Tesseract-OCR (requires OS binary in PATH)
+# OCR Engines (ML-026, ML-027)
+# Primary Production Engine: Google Tesseract-OCR (~30MB RAM footprint, fits 512MB limit)
 pytesseract>=0.3.13
+
+# Optional Heavyweight Engine: Baidu PaddleOCR (requires >=2GB RAM, disabled for 512MB containers)
+# paddlepaddle>=3.0.0
+# paddleocr>=3.7.0
 
 # BYOK AI Personalization (Google Gemini API)
 google-genai>=0.1.1

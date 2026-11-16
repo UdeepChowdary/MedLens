@@ -1,6 +1,7 @@
 """OCR Dispatcher coordinating OCR engine selection, execution, and fallback."""
 
 import logging
+import os
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image
@@ -18,7 +19,12 @@ logger = logging.getLogger(__name__)
 class OCRDispatcher:
     """Central manager for OCR engines, automatic fallback, and execution metrics."""
 
-    DEFAULT_PREFERENCE = ["paddleocr", "tesseract"]
+    DEFAULT_PRIMARY = os.getenv("OCR_PRIMARY_ENGINE", "tesseract").lower()
+    DEFAULT_PREFERENCE = (
+        [DEFAULT_PRIMARY, "paddleocr"]
+        if DEFAULT_PRIMARY != "paddleocr"
+        else ["paddleocr", "tesseract"]
+    )
 
     def __init__(
         self,

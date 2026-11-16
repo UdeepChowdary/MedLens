@@ -98,6 +98,11 @@ class AnalysisPipelineService:
         )
         raw_text = ocr_result.full_text
 
+        # Reclaim image memory immediately to stay well below 512MB RAM budget
+        del preprocessed
+        import gc
+        gc.collect()
+
         is_mock_ocr = (ocr_result.engine_name == "mock")
         ocr_metadata = OCRMetadata(
             engine_name=ocr_result.engine_name,
