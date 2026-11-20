@@ -229,10 +229,31 @@ export async function uploadAnalysis(
 
     const data = await res.json();
     return { data: data as AnalysisCreateResponse, error: null };
-  } catch {
+  } catch (err) {
+    // Retry once if free-tier Render is waking up from sleep
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const authHeaders = getAuthHeaders();
+      const retryRes = await fetch(`${API_BASE}/analyses`, {
+        method: "POST",
+        body: formData,
+        headers: { ...authHeaders },
+      });
+      if (retryRes.ok) {
+        const retryData = await retryRes.json();
+        return { data: retryData as AnalysisCreateResponse, error: null };
+      }
+    } catch {
+      // Fall through to explanatory error message
+    }
+
     return {
       data: null,
-      error: { error_code: "ERR_NETWORK", message: "Upload failed. Ensure the backend is running." },
+      error: {
+        error_code: "ERR_NETWORK",
+        message:
+          "Upload failed. If the backend was idle, Render takes ~45 seconds to spin up from sleep. Please wait a few seconds and try again.",
+      },
     };
   }
 }
@@ -459,4 +480,90 @@ export async function deleteFeedback(
   return request<boolean>(`/feedback/${id}`, {
     method: "DELETE",
   });
+}
+
+// ─── Streaming AI Consultation (Kalvium: Week 2 Streaming Responses) ────────
+
+export interface ChatStreamPayload {
+  product_name: string;
+  active_ingredients: string[];
+  dosages: string[];
+  user_question: string;
+  user_allergies: string[];
+  user_conditions: string[];
+  gemini_api_key?: string;
+}
+
+/**
+ * Stream clinical AI answers word-by-word via Server-Sent Events (SSE).
+ * (Kalvium Placement Milestone Week 2: Streaming Responses)
+ * Uses ReadableStream and TextDecoder to update UI in real-time.
+ */
+export async function streamChat(
+  payload: ChatStreamPayload,
+  onChunk: (chunk: string) => void,
+  onDone: () => void,
+  onError: (err: string) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  try {
+    const authHeaders = getAuthHeaders();
+    const response = await fetch(`${API_BASE}/personalize/chat/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+      },
+      body: JSON.stringify(payload),
+      signal,
+    });
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({ message: response.statusText }));
+      onError(errBody.message || "Failed to establish streaming response.");
+      return;
+    }
+
+    if (!response.body) {
+      onError("Streaming response body is null.");
+      return;
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n\n");
+      buffer = lines.pop() ?? "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith("data: ")) {
+          try {
+            const data = JSON.parse(trimmed.slice(6));
+            if (data.chunk) {
+              onChunk(data.chunk);
+            }
+            if (data.done) {
+              onDone();
+              return;
+            }
+          } catch {
+            // Ignore partial SSE framing errors
+          }
+        }
+      }
+    }
+    onDone();
+  } catch (err: unknown) {
+    if (signal?.aborted) return;
+    const msg = err instanceof Error ? err.message : "Streaming connection failed.";
+    onError(msg);
+  }
 }

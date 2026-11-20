@@ -509,3 +509,41 @@ Located in `frontend/lib/js-concepts.ts`:
 2. **Hoisting Mechanics:** Details the difference between function declaration hoisting, `var` hoisting (`undefined`), and `let`/`const` block-scoping within the Temporal Dead Zone (TDZ).
 3. **Promises vs Callbacks (Promisification):** Implements `promisifyFileReader(file: File): Promise<string>` to convert legacy callback-based `FileReader.onload` into modern async/await Promise chains.
 
+---
+
+## 12. Streaming AI Architecture & Server-Sent Events (Kalvium: Week 2 Streaming Responses)
+
+MedLens implements real-time word-by-word streaming responses for the Live Clinical AI Consultant:
+
+```
+[Patient Inquires]
+       │ (HTTP POST /api/v1/personalize/chat/stream)
+       ▼
+┌────────────────────────────────────────────────────────┐
+│ FastAPI ASGI Handler                                   │
+│ StreamingResponse(service.stream_chat_response(req))   │
+│ Media Type: text/event-stream                          │
+└────────────────────────────────────────────────────────┘
+       │
+       ├─────────────────────────────────┐
+       ▼                                 ▼
+┌──────────────────────────────┐  ┌──────────────────────────────┐
+│ BYOK Gemini Streaming Client │  │ Clinical Offline Fallback    │
+│ client.models.               │  │ Async generator streaming    │
+│ generate_content_stream()    │  │ pharmacopeia monographs      │
+└──────────────────────────────┘  └──────────────────────────────┘
+       │                                 │
+       └────────────────┬────────────────┘
+                        │
+                        ▼ (SSE Framing: "data: {\"chunk\": \"...\", \"done\": false}\n\n")
+┌────────────────────────────────────────────────────────┐
+│ Next.js Frontend Client (ReadableStream + TextDecoder) │
+│ Updates React useState word-by-word with typing cursor │
+└────────────────────────────────────────────────────────┘
+```
+
+1. **Protocol Selection:** Server-Sent Events (SSE) was selected over WebSockets due to unidirectional delivery semantics, native HTTP/2 multiplexing, zero handshake overhead, and resilience across mobile cellular networks.
+2. **Backend Implementation:** `PersonalizationService.stream_chat_response()` yields SSE-formatted events (`data: {...}\n\n`) asynchronously.
+3. **Frontend Implementation:** `frontend/lib/api.ts:streamChat()` uses `fetch()` with `response.body.getReader()`, decoding Uint8Array chunks via `TextDecoder` and triggering UI re-renders through `useState`.
+4. **Resilience & Fallback:** Works in both live online BYOK mode (using `gemini-2.5-flash`) and offline/keyless mode using deterministic pharmacopeial monographs chunked with simulated token intervals.
+

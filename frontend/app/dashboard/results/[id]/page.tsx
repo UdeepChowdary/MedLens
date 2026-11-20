@@ -8,6 +8,7 @@ import IngredientCard from "@/components/report/IngredientCard";
 import ExcipientCollapse from "@/components/report/ExcipientCollapse";
 import SafetyModule from "@/components/report/SafetyModule";
 import PersonalizedConsultation from "@/components/report/PersonalizedConsultation";
+import AIStreamingConsultant from "@/components/report/AIStreamingConsultant";
 import VoiceReadout from "@/components/results/VoiceReadout";
 import { ScrollReveal } from "@/components/ScrollReveal";
 import { IcoArrow } from "@/components/Icons";
@@ -249,6 +250,15 @@ export default function ResultsPage() {
                   activeIngredients={report.active_ingredients.map((a) => a.canonical_name)}
                   dosages={report.active_ingredients.map((a) => a.strength.raw_text)}
                   manufacturer={report.product.manufacturer}
+                />
+              </ScrollReveal>
+
+              {/* Live Clinical AI Streaming Consultant (Kalvium: Week 2 Streaming Responses) */}
+              <ScrollReveal variant="fade-up" delay={135}>
+                <AIStreamingConsultant
+                  productName={report.product.detected_name}
+                  activeIngredients={report.active_ingredients.map((a) => a.canonical_name)}
+                  dosages={report.active_ingredients.map((a) => a.strength.raw_text)}
                 />
               </ScrollReveal>
 

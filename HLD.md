@@ -364,6 +364,7 @@ The architecture directly addresses all 14 mandatory concepts evaluated by the K
   [ AI APPLICATION ENGINEERING (0.4 pts) ]
   • Prompt Engineering: Clinical pharmacologist persona framing in personalization_service.py
   • Structured Outputs: Google Gemini JSON mode (types.GenerateContentConfig) with Pydantic validation
+  • Streaming Responses (Week 2): SSE word-by-word streaming (/api/v1/personalize/chat/stream) via ReadableStream
 
   [ BACKEND & SYSTEM DESIGN (0.6 pts) ]
   • HTTP Status Codes: Standard REST semantics (200, 201, 202, 204, 400, 404, 422) across endpoints

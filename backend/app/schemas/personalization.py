@@ -59,3 +59,15 @@ class VerifyKeyResponse(BaseModel):
     valid: bool
     message: str
     model_tested: Optional[str] = None
+
+
+class ChatStreamRequest(BaseModel):
+    """Input payload for streaming clinical AI consultation chat (Kalvium: Streaming responses)."""
+    product_name: str = Field(..., description="Name of the medicine or active salt being discussed")
+    active_ingredients: List[str] = Field(default_factory=list, description="List of confirmed active ingredients")
+    dosages: List[str] = Field(default_factory=list, description="Dosages of active ingredients")
+    user_question: str = Field(..., min_length=2, max_length=500, description="Patient question regarding medication")
+    user_allergies: List[str] = Field(default_factory=list, description="Patient's documented drug allergies")
+    user_conditions: List[str] = Field(default_factory=list, description="Patient's chronic medical conditions")
+    gemini_api_key: Optional[str] = Field(None, description="Optional user-provided Gemini API key (BYOK)")
+

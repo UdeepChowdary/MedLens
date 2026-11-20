@@ -3,6 +3,7 @@
 import json
 from typing import Dict, Optional
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_db
@@ -12,6 +13,7 @@ from app.schemas.personalization import (
     PersonalizeResponse,
     VerifyKeyRequest,
     VerifyKeyResponse,
+    ChatStreamRequest,
 )
 from app.services.personalization_service import PersonalizationService
 
@@ -63,3 +65,25 @@ async def verify_gemini_key(
     """Live validation of a user-supplied Gemini API key."""
     service = PersonalizationService()
     return service.verify_gemini_key(api_key=request.gemini_api_key)
+
+
+@router.post("/chat/stream")
+async def stream_personalization_chat(
+    request: ChatStreamRequest,
+) -> StreamingResponse:
+    """Streams clinical AI consultation answers word-by-word via Server-Sent Events (SSE).
+    
+    Kalvium Placement Milestone Week 2: Streaming Responses.
+    Streams chunked tokens as Server-Sent Events (text/event-stream)
+    using Gemini generate_content_stream or deterministic pharmacopeia fallbacks.
+    """
+    service = PersonalizationService()
+    return StreamingResponse(
+        service.stream_chat_response(request),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
