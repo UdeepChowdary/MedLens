@@ -14,8 +14,11 @@ from app.schemas.personalization import (
     VerifyKeyRequest,
     VerifyKeyResponse,
     ChatStreamRequest,
+    AgentQueryRequest,
+    AgentQueryResponse,
 )
 from app.services.personalization_service import PersonalizationService
+from app.services.clinical_agent_service import ClinicalAgentService
 
 router = APIRouter()
 
@@ -87,3 +90,21 @@ async def stream_personalization_chat(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.post("/agent/query", response_model=AgentQueryResponse)
+async def query_clinical_agent_with_tools(
+    request: AgentQueryRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AgentQueryResponse:
+    """Clinical AI Agent with Function Calling / Tool Use (Kalvium Placement Milestone Week 3).
+    
+    Dynamically executes local database tools:
+    - search_medicine_database(query)
+    - check_drug_interaction(drug_a, drug_b)
+    - get_monograph_safety(drug_or_salt)
+    
+    Returns synthesized clinical response grounded in live database queries along with tool call execution traces.
+    """
+    agent = ClinicalAgentService(db_session=db)
+    return await agent.query_agent(request)

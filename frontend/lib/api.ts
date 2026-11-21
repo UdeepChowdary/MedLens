@@ -567,3 +567,39 @@ export async function streamChat(
     onError(msg);
   }
 }
+
+// ─── Function Calling / Tool Use (Kalvium: Week 3 Placement Milestone) ───────
+
+export interface ToolCallTrace {
+  tool_name: string;
+  tool_args: Record<string, unknown>;
+  tool_result: Record<string, unknown>;
+}
+
+export interface AgentQueryPayload {
+  user_query: string;
+  current_product?: string;
+  user_allergies?: string[];
+  user_conditions?: string[];
+  gemini_api_key?: string;
+}
+
+export interface AgentQueryResponse {
+  answer: string;
+  tool_calls: ToolCallTrace[];
+  is_ai_powered: boolean;
+  model_used: string;
+}
+
+/**
+ * Query the Clinical AI Agent with Function Calling / Tool Use.
+ * (Kalvium Placement Milestone Week 3: Function Calling / Tool Use)
+ */
+export async function queryClinicalAgent(
+  payload: AgentQueryPayload
+): Promise<{ data: AgentQueryResponse | null; error: ApiError | null }> {
+  return request<AgentQueryResponse>("/personalize/agent/query", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

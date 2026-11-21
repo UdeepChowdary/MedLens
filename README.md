@@ -449,6 +449,7 @@ All endpoints are strictly typed with Pydantic v2 schemas and prefixed under `/a
 | `POST` | `/api/v1/personalize` | Personalized clinical safety evaluation with Gemini AI (Prompt engineering + Structured outputs). | JSON (`user_allergies`, `user_conditions`) | `200 OK` |
 | `POST` | `/api/v1/personalize/verify-key`| Live validation of user-supplied Gemini API key against candidate models. | JSON (`gemini_api_key`) | `200 OK` |
 | `POST` | `/api/v1/personalize/chat/stream`| **Week 2 Milestone: Streaming responses**. Word-by-word AI consultation via Server-Sent Events (SSE). | JSON (`ChatStreamRequest`) | `200 OK (text/event-stream)` |
+| `POST` | `/api/v1/personalize/agent/query`| **Week 3 Milestone: Function Calling / Tool Use**. Autonomous clinical AI agent calling database tools. | JSON (`AgentQueryRequest`) | `200 OK` |
 | `POST` | `/api/v1/feedback` | **MongoDB NoSQL**: Creates user scan feedback / telemetry document (**C**RUD). | JSON (`FeedbackCreate`) | `201 Created` |
 | `GET` | `/api/v1/feedback` | **MongoDB NoSQL**: Queries feedback documents with filtering/pagination (C**R**UD). | Query Params (`category`, `skip`, `limit`) | `200 OK` |
 | `GET` | `/api/v1/feedback/{id}` | **MongoDB NoSQL**: Retrieves single feedback document by ID (C**R**UD). | None | `200 OK` |

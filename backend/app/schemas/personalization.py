@@ -1,6 +1,6 @@
 """Schemas for personalized health analysis and Bring-Your-Own-Key (BYOK) Gemini intelligence."""
 
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 
 
@@ -70,4 +70,28 @@ class ChatStreamRequest(BaseModel):
     user_allergies: List[str] = Field(default_factory=list, description="Patient's documented drug allergies")
     user_conditions: List[str] = Field(default_factory=list, description="Patient's chronic medical conditions")
     gemini_api_key: Optional[str] = Field(None, description="Optional user-provided Gemini API key (BYOK)")
+
+
+class ToolCallTrace(BaseModel):
+    """Record of an autonomous tool execution by the AI agent (Kalvium: Week 3 Tool Use)."""
+    tool_name: str = Field(..., description="Name of the Python tool function invoked")
+    tool_args: Dict[str, Any] = Field(default_factory=dict, description="Arguments passed to the tool")
+    tool_result: Dict[str, Any] = Field(default_factory=dict, description="Structured result returned by the database tool")
+
+
+class AgentQueryRequest(BaseModel):
+    """Request payload for the Function Calling Clinical AI Agent."""
+    user_query: str = Field(..., min_length=2, max_length=1000, description="Medical query or combination inquiry")
+    current_product: Optional[str] = Field(None, description="Optional active medication name in context")
+    user_allergies: List[str] = Field(default_factory=list, description="Patient allergies")
+    user_conditions: List[str] = Field(default_factory=list, description="Patient medical conditions")
+    gemini_api_key: Optional[str] = Field(None, description="Optional BYOK Gemini API key")
+
+
+class AgentQueryResponse(BaseModel):
+    """Response containing synthesized answer and verified tool call audit traces."""
+    answer: str = Field(..., description="Synthesized clinical answer grounded in tool execution results")
+    tool_calls: List[ToolCallTrace] = Field(default_factory=list, description="List of tools invoked during query execution")
+    is_ai_powered: bool = Field(..., description="Whether Gemini model was used directly")
+    model_used: str = Field(..., description="Model identifier or deterministic orchestrator label")
 

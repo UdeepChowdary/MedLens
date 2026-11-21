@@ -547,3 +547,33 @@ MedLens implements real-time word-by-word streaming responses for the Live Clini
 3. **Frontend Implementation:** `frontend/lib/api.ts:streamChat()` uses `fetch()` with `response.body.getReader()`, decoding Uint8Array chunks via `TextDecoder` and triggering UI re-renders through `useState`.
 4. **Resilience & Fallback:** Works in both live online BYOK mode (using `gemini-2.5-flash`) and offline/keyless mode using deterministic pharmacopeial monographs chunked with simulated token intervals.
 
+---
+
+## 13. Autonomous Function Calling & Tool Use Architecture (Kalvium: Week 3 Tool Use)
+
+MedLens exposes executable Python database tools to Gemini via `types.FunctionDeclaration` schemas:
+
+1. `search_medicine_database(query: str)`: Executes multi-table queries on `Product` and `Ingredient` tables to retrieve active chemical compositions, dosage forms, and manufacturers.
+2. `check_drug_interaction(drug_a: str, drug_b: str)`: Detects duplicate therapy hazards (e.g. concurrent Paracetamol ingestion exceeding 4,000 mg/day) and queries pairwise pharmacological interactions from `drug_interactions`.
+3. `get_monograph_safety(drug_or_salt: str)`: Retrieves section-level precautions, contraindications, and boxed warnings from `clinical_information`.
+
+### Multi-Turn Tool Invocation Loop:
+```
+[User Inquiry] ──► Gemini 2.5 Flash
+                         │ (Determines tool required)
+                         ▼
+             [FunctionCall: check_drug_interaction]
+                         │
+                         ▼
+        [FastAPI Dispatches Local Python Tool]
+        [Queries SQLite/Postgres ORM Relations]
+                         │
+                         ▼
+             [FunctionResponse Payload] ──► Gemini 2.5 Flash
+                                                  │
+                                                  ▼
+                                     [Synthesized Grounded Answer]
+                                     [+ ToolCallTrace Badges on UI]
+```
+
+
