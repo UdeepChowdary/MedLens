@@ -479,6 +479,15 @@ MedLens fulfills 100% of the **Kalvium Project Assessor** mandatory concepts:
 | **Relational schema design with PK/FK** (0.2 pts) | SQL (Postgres) | Relational database schema with Primary Keys, Foreign Keys, 1:N and N:M join tables | [`backend/app/models/product.py`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/models/product.py) |
 | **SQL JOINs** (0.2 pts) | SQL (Postgres) | Inner and outer joins across `products`, `product_ingredients`, `ingredients`, and `ingredient_aliases` | [`backend/app/repositories/product_repository.py`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/repositories/product_repository.py) |
 
+### 🚀 Kalvium Weekly Placement Milestones Tracking
+
+| Milestone | Target Window | Deliverable | MedLens Implementation | Status |
+|:---|:---:|:---|:---|:---:|
+| **Week 1** | 17 Nov – 21 Nov | **Structured AI Outputs** | `response_mime_type="application/json"` + strict Pydantic parsing | ✅ Verified & Live |
+| **Week 2** | 24 Nov – 28 Nov | **Streaming Responses** | Server-Sent Events (`POST /api/v1/personalize/chat/stream`) + typing indicator | ✅ Verified & Live |
+| **Week 3** | 1 Dec – 5 Dec | **Function Calling / Tool Use** | Gemini Autonomous Tool Calling (`POST /api/v1/personalize/agent/query`) querying database tools | ✅ Verified & Live |
+| **Week 4** | 8 Dec – 12 Dec | **RAG Vector Retrieval** | Splitting monographs, vector embeddings & nearest-neighbor search | ⏳ Scheduled |
+
 ---
 
 ## 🛡️ Testing & Quality Assurance

@@ -191,6 +191,16 @@ MedLens operates strictly as an **educational, informational, and verification p
 * **FR-8.2:** The system shall maintain an audit history of all completed scans with timestamp, extracted composition, and verification status for patient reference.
 * **FR-8.3:** Users shall have full autonomy to delete historical scan logs and export reports to PDF.
 
+### FR-9: Streaming Clinical AI Responses (Kalvium Week 2 Milestone)
+* **FR-9.1:** The system shall provide word-by-word streaming responses for the Live Clinical AI Consultant via Server-Sent Events (SSE: `POST /api/v1/personalize/chat/stream`).
+* **FR-9.2:** The frontend shall consume streaming chunks using `ReadableStream` and `TextDecoder("utf-8")`, rendering an animated typing cursor (`▋`) and updating state reactively via `useState`.
+* **FR-9.3:** The backend shall stream chunked tokens using Gemini's streaming SDK with automatic fallback to deterministic pharmacopeial monographs during offline evaluation.
+
+### FR-10: Autonomous Clinical AI Tool Calling (Kalvium Week 3 Milestone)
+* **FR-10.1:** The system shall expose executable local database tools (`search_medicine_database`, `check_drug_interaction`, `get_monograph_safety`) to Gemini via `types.FunctionDeclaration` schemas (`POST /api/v1/personalize/agent/query`).
+* **FR-10.2:** The AI agent shall autonomously intercept inquiries concerning combination safety (e.g. *Dolo 650 + Combiflam*), execute the tools against the SQL catalog, detect duplicate therapies and clinical contraindications, and synthesize answers strictly grounded in tool outputs.
+* **FR-10.3:** Every tool execution shall generate an auditable `ToolCallTrace` badge rendered on the frontend report page.
+
 ---
 
 ## 6. User Stories & Acceptance Criteria (Gherkin Format)
@@ -306,4 +316,16 @@ MedLens satisfies all 14 mandatory competencies defined in the Kalvium academic 
 12. **CRUD Operations (Mongo) (NoSQL):** Complete asynchronous MongoDB collection CRUD operations (`insert_one`, `find`, `update_one`, `delete_one`) via `mongodb.py` and `/api/v1/feedback`.
 13. **Relational Schema Design with PK/FK (SQL):** Primary Key and Foreign Key constraints with 1:N and N:M relational tables in SQLAlchemy models.
 14. **SQL JOINs (SQL):** Multi-table SQL `JOIN` and `OUTERJOIN` queries across products, compositions, and clinical aliases.
+
+---
+
+## 11. Kalvium Placement Plan Milestone Matrix
+
+| Placement Milestone | Target Dates | Core Deliverable | Technical Implementation | Status |
+|:---|:---:|:---|:---|:---:|
+| **Week 1** | 17 Nov – 21 Nov | **Structured AI Outputs** | `response_mime_type="application/json"` + Pydantic validation (`personalization_service.py`) | ✅ Completed |
+| **Week 2** | 24 Nov – 28 Nov | **Streaming AI Responses** | Server-Sent Events (SSE: `POST /api/v1/personalize/chat/stream`) + `ReadableStream` (`AIStreamingConsultant.tsx`) | ✅ Completed |
+| **Week 3** | 1 Dec – 5 Dec | **Function Calling / Tool Use** | Gemini Tool Calling (`POST /api/v1/personalize/agent/query`) querying `search_medicine_database` & `check_drug_interaction` | ✅ Completed |
+| **Week 4** | 8 Dec – 12 Dec | **RAG — Embeddings & Vector Retrieval** | Chunks monographs into vector embeddings, semantic nearest-neighbor retrieval for clinical grounding | ⏳ Up Next |
+
 
