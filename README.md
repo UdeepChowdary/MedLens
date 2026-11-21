@@ -29,7 +29,7 @@
 [![Vercel Production](https://img.shields.io/badge/Vercel-Live_App-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://med-lens-drab.vercel.app)
 [![Render Backend](https://img.shields.io/badge/Render-API_Live-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://medlens-backend-5iv4.onrender.com)
 [![Kalvium Rubric](https://img.shields.io/badge/Kalvium-14%2F14_Mandatory_Concepts-blueviolet?style=for-the-badge)](docs/Kalvium_Viva_Preparation_Guide.md)
-[![Tests Passing](https://img.shields.io/badge/Tests-18%2F18%20Pipeline%20Passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](backend/tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-183%2F183%20Passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](backend/tests/)
 [![Dataset Status](https://img.shields.io/badge/Dataset-21%20Authentic%20Photos%20(100%25%20Verified)-purple?style=for-the-badge)](backend/data/raw/)
 [![Capstone Progress](https://img.shields.io/badge/Capstone%20Milestones-98.4%25%20Complete%20(62%2F63)-orange?style=for-the-badge)](docs/MedLens_Capstone_Progress_Tracker.xlsx)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](./LICENSE)
@@ -385,7 +385,7 @@ MedLens/
    ```bash
    python -m pytest tests/
    ```
-   *(Expected output: 172/172 tests passing across 22 test suites in ~2m)*
+   *(Expected output: 183/183 tests passing across 26 test suites in ~40s)*
 
 6. Launch the FastAPI development server:
    ```bash
@@ -493,7 +493,7 @@ MedLens fulfills 100% of the **Kalvium Project Assessor** mandatory concepts:
 
 ## 🛡️ Testing & Quality Assurance
 
-MedLens enforces continuous automated testing with **172 tests passing across 22 test suites**:
+MedLens enforces continuous automated testing with **183 tests passing across 26 test suites** (including OCR, INN normalization, multi-salt traversal, dual-persistence, streaming SSE, autonomous tool calling, and RAG vector retrieval):
 
 ```
 ============================= test session starts =============================
@@ -501,31 +501,36 @@ platform win32 -- Python 3.13.9, pytest-8.4.2, pluggy-1.5.0
 rootdir: C:\Users\udeep\OneDrive\Desktop\kalvium\projectFiles\MedLens\backend
 configfile: pyproject.toml
 plugins: asyncio-1.4.0, anyio-4.10.0
-collected 172 items
+collected 183 items
 
-backend\tests\test_analysis_pipeline.py ....                             [  2%]
-backend\tests\test_auth_access_control.py .......                        [  6%]
-backend\tests\test_comparison_engine.py ..........                       [ 12%]
-backend\tests\test_confidence.py .....                                   [ 15%]
-backend\tests\test_database.py ........                                  [ 20%]
-backend\tests\test_dataset_pipeline.py .......                           [ 24%]
-backend\tests\test_e2e_journey.py ......                                 [ 28%]
-backend\tests\test_errors.py ...                                         [ 30%]
+backend\tests\test_agent_pipeline.py ...                                  [  2%]
+backend\tests\test_analysis_pipeline.py ....                             [  4%]
+backend\tests\test_auth_access_control.py .......                        [  8%]
+backend\tests\test_chat_stream.py ...                                     [  9%]
+backend\tests\test_comparison_engine.py ..........                       [ 15%]
+backend\tests\test_confidence.py .....                                   [ 17%]
+backend\tests\test_database.py ........                                  [ 22%]
+backend\tests\test_dataset_pipeline.py .......                           [ 26%]
+backend\tests\test_e2e_journey.py ......                                 [ 29%]
+backend\tests\test_errors.py ...                                         [ 31%]
 backend\tests\test_extraction_baseline.py .................              [ 40%]
 backend\tests\test_health.py ..                                          [ 41%]
 backend\tests\test_indian_medicines_audit.py .....                       [ 44%]
-backend\tests\test_normalization.py .......                              [ 49%]
-backend\tests\test_ocr_benchmark.py .........                            [ 54%]
+backend\tests\test_mongodb_crud.py ....                                   [ 46%]
+backend\tests\test_normalization.py .......                              [ 50%]
+backend\tests\test_ocr_benchmark.py .........                            [ 55%]
 backend\tests\test_ocr_dispatcher.py ..........                          [ 60%]
 backend\tests\test_ocr_integration.py ..........                         [ 66%]
 backend\tests\test_pilot_dataset_workflow.py .....                       [ 69%]
-backend\tests\test_preprocessor.py ...........                           [ 76%]
-backend\tests\test_products_api.py .........                             [ 81%]
+backend\tests\test_preprocessor.py ...........                           [ 75%]
+backend\tests\test_products_api.py .........                             [ 80%]
+backend\tests\test_rag_pipeline.py ....                                   [ 82%]
 backend\tests\test_reference_adapters.py .............                   [ 89%]
-backend\tests\test_rule_extractor.py ..............                      [ 98%]
-backend\tests\test_schemas.py ...                                        [100%]
+backend\tests\test_rule_extractor.py ..............                      [ 97%]
+backend\tests\test_schemas.py ...                                        [ 98%]
+backend\tests\test_user_stories.py ...                                    [100%]
 
-============================= 172 passed in 124.50s ============================
+============================= 183 passed in 39.32s ============================
 ```
 
 ---

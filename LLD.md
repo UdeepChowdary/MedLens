@@ -308,6 +308,18 @@ CREATE TABLE user_profiles (
 5. Sets `confidence.ocr_quality = 1.0` (zero OCR distortion) and commits analysis record to database.
 6. Report immediately retrievable via `GET /api/v1/analyses/{analysis_id}`.
 
+### 5.4 Specialized Endpoint Architecture & Cross-Reference Mapping
+| HTTP Verb | Path | Subsystem / Competency | Detailed Specification |
+|---|---|---|---|
+| `POST` | `/api/v1/analyses` | Optical scan pipeline & spatial OCR | [Section 5.1](#51-endpoint-post-apiv1analyses) |
+| `POST` | `/api/v1/analyses/text` | Multimodal manual text search fallback | [Section 5.3](#53-endpoint-post-apiv1analysestext) |
+| `POST` | `/api/v1/personalize` | Structured JSON clinical risk evaluation (W1) | [Section 5.2](#52-endpoint-post-apiv1personalize) |
+| `POST` | `/api/v1/personalize/verify-key` | Live validation of user BYOK Gemini API key | [Section 12.4](#12-streaming-ai-architecture--server-sent-events-kalvium-week-2-streaming-responses) |
+| `POST` | `/api/v1/personalize/chat/stream` | Word-by-word Server-Sent Events (SSE) (W2) | [Section 12](#12-streaming-ai-architecture--server-sent-events-kalvium-week-2-streaming-responses) |
+| `POST` | `/api/v1/personalize/agent/query` | Gemini autonomous database tool calling (W3) | [Section 13](#13-autonomous-function-calling--tool-use-architecture-kalvium-week-3-tool-use) |
+| `POST` | `/api/v1/personalize/rag/query` | In-memory cosine vector store & monograph RAG (W4) | [Section 14](#14-clinical-vector-store--retrieval-augmented-generation-rag-architecture-kalvium-week-4-rag) |
+| `POST/GET/PUT/DELETE` | `/api/v1/feedback` | MongoDB NoSQL asynchronous CRUD operations | [Section 9](#9-nosql-document-storage--mongodb-crud-layer-kalvium-nosql) |
+
 ---
 
 ## 6. Pipeline State Machine
@@ -397,7 +409,7 @@ class UnsupportedImageFormatException(MedLensException):
 
 ## 8. Test Strategy & Verification Suites
 
-### 8.1 Automated Unit & Integration Testing (172 Tests Across 22 Suites)
+### 8.1 Automated Unit & Integration Testing (183 Tests Across 26 Suites)
 MedLens maintains 100% automated test coverage across all image processing, OCR adapters, INN normalization, multi-salt queries, and REST endpoints:
 * **Test Runner:** `pytest` with `pytest-asyncio` plugin.
 * **Test Fixtures:**

@@ -93,9 +93,10 @@ The Large Language Model (Google Gemini) is **never used as a factual knowledge 
 │                                    │ Indian Pharmacopoeia SQLite Monos │ • Monograph cross-referencing │
 │                                    │                                   │ • Multi-factor confidence math│
 ├────────────────────────────────────┼───────────────────────────────────┼───────────────────────────────┤
-│ 5. Clinical Safety &               │ Google Gemini 2.5 Flash SDK,      │ • Patient allergy checks      │
-│    Personalization Engine          │ Pydantic Structured Outputs       │ • Drug-condition alerts       │
-│                                    │                                   │ • Clinical usage advice       │
+│ 5. Clinical AI Engineering &       │ Google Gemini 2.5 Flash SDK,      │ • Structured JSON generation  │
+│    Safety Evaluation Tier          │ Pydantic v2 Models, SSE Stream,   │ • SSE word-by-word streaming  │
+│    (Weeks 1 - 4 Milestones)        │ Function Calling Declarations,    │ • Autonomous DB tool calling  │
+│                                    │ In-Memory Cosine Vector Store     │ • RAG vector search & citations
 ├────────────────────────────────────┼───────────────────────────────────┼───────────────────────────────┤
 │ 6. Persistence & Storage Tier      │ SQLAlchemy 2.0 Async,             │ • Analysis history logs       │
 │                                    │ aiosqlite / asyncpg, Firebase Auth│ • Monograph knowledge base    │
