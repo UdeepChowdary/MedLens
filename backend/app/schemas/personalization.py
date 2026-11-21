@@ -95,3 +95,29 @@ class AgentQueryResponse(BaseModel):
     is_ai_powered: bool = Field(..., description="Whether Gemini model was used directly")
     model_used: str = Field(..., description="Model identifier or deterministic orchestrator label")
 
+
+class RetrievedChunkSchema(BaseModel):
+    """Retrieved clinical monograph chunk with provenance metadata (Kalvium: Week 4 RAG)."""
+    chunk_id: str
+    medicine_name: str
+    source_name: str
+    jurisdiction: str
+    section: str
+    text: str
+    similarity_score: float
+
+
+class RAGQueryRequest(BaseModel):
+    """Request payload for Retrieval-Augmented Generation inquiry."""
+    query: str = Field(..., min_length=2, max_length=1000, description="Patient medical question")
+    top_k: int = Field(default=3, ge=1, le=10, description="Number of vector chunks to retrieve")
+    gemini_api_key: Optional[str] = Field(None, description="Optional BYOK Gemini API key")
+
+
+class RAGQueryResponse(BaseModel):
+    """Response containing grounded answer and retrieved vector chunks."""
+    query: str
+    answer: str
+    retrieved_chunks: List[RetrievedChunkSchema] = Field(default_factory=list)
+    model_used: str
+

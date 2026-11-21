@@ -366,6 +366,7 @@ The architecture directly addresses all 14 mandatory concepts evaluated by the K
   • Structured Outputs: Google Gemini JSON mode (types.GenerateContentConfig) with Pydantic validation
   • Streaming Responses (Week 2): SSE word-by-word streaming (/api/v1/personalize/chat/stream) via ReadableStream
   • Function Calling / Tool Use (Week 3): Dynamic database tools (search_medicine_database, check_drug_interaction) dispatched via types.FunctionDeclaration (/api/v1/personalize/agent/query)
+  • RAG Embeddings & Vector Search (Week 4): In-memory Cosine Vector Store over IPC/FDA monographs with citation grounding (/api/v1/personalize/rag/query)
 
   [ BACKEND & SYSTEM DESIGN (0.6 pts) ]
   • HTTP Status Codes: Standard REST semantics (200, 201, 202, 204, 400, 404, 422) across endpoints

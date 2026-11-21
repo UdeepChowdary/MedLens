@@ -16,9 +16,12 @@ from app.schemas.personalization import (
     ChatStreamRequest,
     AgentQueryRequest,
     AgentQueryResponse,
+    RAGQueryRequest,
+    RAGQueryResponse,
 )
 from app.services.personalization_service import PersonalizationService
 from app.services.clinical_agent_service import ClinicalAgentService
+from app.services.rag.rag_service import ClinicalRAGService
 
 router = APIRouter()
 
@@ -108,3 +111,17 @@ async def query_clinical_agent_with_tools(
     """
     agent = ClinicalAgentService(db_session=db)
     return await agent.query_agent(request)
+
+
+@router.post("/rag/query", response_model=RAGQueryResponse)
+async def query_clinical_rag(
+    request: RAGQueryRequest,
+) -> RAGQueryResponse:
+    """Retrieval-Augmented Generation (RAG) over Clinical Monographs (Kalvium Placement Milestone Week 4).
+    
+    1. Embeds patient query into vector space.
+    2. Retrieves top-K closest monograph passages using Cosine Similarity.
+    3. Synthesizes clinical explanation citing official pharmacopeia sources.
+    """
+    rag_service = ClinicalRAGService()
+    return rag_service.query_rag(request)

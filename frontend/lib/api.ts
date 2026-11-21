@@ -603,3 +603,41 @@ export async function queryClinicalAgent(
     body: JSON.stringify(payload),
   });
 }
+
+// ─── Retrieval-Augmented Generation (RAG) (Kalvium: Week 4 Placement Milestone)
+
+export interface RetrievedChunk {
+  chunk_id: string;
+  medicine_name: string;
+  source_name: string;
+  jurisdiction: string;
+  section: string;
+  text: string;
+  similarity_score: number;
+}
+
+export interface RAGQueryPayload {
+  query: string;
+  top_k?: number;
+  gemini_api_key?: string;
+}
+
+export interface RAGQueryResponse {
+  query: string;
+  answer: string;
+  retrieved_chunks: RetrievedChunk[];
+  model_used: string;
+}
+
+/**
+ * Query the Clinical RAG Engine over Pharmacopeial Vector Store.
+ * (Kalvium Placement Milestone Week 4: RAG Vector Embeddings & Retrieval)
+ */
+export async function queryRAG(
+  payload: RAGQueryPayload
+): Promise<{ data: RAGQueryResponse | null; error: ApiError | null }> {
+  return request<RAGQueryResponse>("/personalize/rag/query", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

@@ -450,6 +450,7 @@ All endpoints are strictly typed with Pydantic v2 schemas and prefixed under `/a
 | `POST` | `/api/v1/personalize/verify-key`| Live validation of user-supplied Gemini API key against candidate models. | JSON (`gemini_api_key`) | `200 OK` |
 | `POST` | `/api/v1/personalize/chat/stream`| **Week 2 Milestone: Streaming responses**. Word-by-word AI consultation via Server-Sent Events (SSE). | JSON (`ChatStreamRequest`) | `200 OK (text/event-stream)` |
 | `POST` | `/api/v1/personalize/agent/query`| **Week 3 Milestone: Function Calling / Tool Use**. Autonomous clinical AI agent calling database tools. | JSON (`AgentQueryRequest`) | `200 OK` |
+| `POST` | `/api/v1/personalize/rag/query`  | **Week 4 Milestone: RAG Vector Retrieval**. In-memory cosine vector store (<2MB RAM) over chunked regulatory monographs with citation grounding. | JSON (`RAGQueryRequest`) | `200 OK` |
 | `POST` | `/api/v1/feedback` | **MongoDB NoSQL**: Creates user scan feedback / telemetry document (**C**RUD). | JSON (`FeedbackCreate`) | `201 Created` |
 | `GET` | `/api/v1/feedback` | **MongoDB NoSQL**: Queries feedback documents with filtering/pagination (C**R**UD). | Query Params (`category`, `skip`, `limit`) | `200 OK` |
 | `GET` | `/api/v1/feedback/{id}` | **MongoDB NoSQL**: Retrieves single feedback document by ID (C**R**UD). | None | `200 OK` |
@@ -486,7 +487,7 @@ MedLens fulfills 100% of the **Kalvium Project Assessor** mandatory concepts:
 | **Week 1** | 17 Nov – 21 Nov | **Structured AI Outputs** | `response_mime_type="application/json"` + strict Pydantic parsing | ✅ Verified & Live |
 | **Week 2** | 24 Nov – 28 Nov | **Streaming Responses** | Server-Sent Events (`POST /api/v1/personalize/chat/stream`) + typing indicator | ✅ Verified & Live |
 | **Week 3** | 1 Dec – 5 Dec | **Function Calling / Tool Use** | Gemini Autonomous Tool Calling (`POST /api/v1/personalize/agent/query`) querying database tools | ✅ Verified & Live |
-| **Week 4** | 8 Dec – 12 Dec | **RAG Vector Retrieval** | Splitting monographs, vector embeddings & nearest-neighbor search | ⏳ Scheduled |
+| **Week 4** | 8 Dec – 12 Dec | **RAG Vector Retrieval** | In-Memory Cosine Vector Store (<2MB RAM) + Dual-Mode Embeddings (`POST /api/v1/personalize/rag/query`) + Source Citation Grounding | ✅ Verified & Live |
 
 ---
 

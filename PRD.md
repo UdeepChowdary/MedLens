@@ -201,6 +201,11 @@ MedLens operates strictly as an **educational, informational, and verification p
 * **FR-10.2:** The AI agent shall autonomously intercept inquiries concerning combination safety (e.g. *Dolo 650 + Combiflam*), execute the tools against the SQL catalog, detect duplicate therapies and clinical contraindications, and synthesize answers strictly grounded in tool outputs.
 * **FR-10.3:** Every tool execution shall generate an auditable `ToolCallTrace` badge rendered on the frontend report page.
 
+### FR-11: Clinical Monograph RAG & Vector Embeddings (Kalvium Week 4 Milestone)
+* **FR-11.1:** The system shall maintain an in-memory vector store of authoritative clinical monographs chunked into semantic passages (`backend/app/services/rag/vector_store.py`).
+* **FR-11.2:** The system shall calculate Cosine Similarity over query embeddings and retrieve top-$K$ passages with provenance metadata (source, section, similarity percentage).
+* **FR-11.3:** The AI engine shall synthesize clinical answers grounded strictly in retrieved passages, outputting inline citations (`[Source 1]`, `[Source 2]`) via `POST /api/v1/personalize/rag/query`.
+
 ---
 
 ## 6. User Stories & Acceptance Criteria (Gherkin Format)
@@ -326,6 +331,6 @@ MedLens satisfies all 14 mandatory competencies defined in the Kalvium academic 
 | **Week 1** | 17 Nov – 21 Nov | **Structured AI Outputs** | `response_mime_type="application/json"` + Pydantic validation (`personalization_service.py`) | ✅ Completed |
 | **Week 2** | 24 Nov – 28 Nov | **Streaming AI Responses** | Server-Sent Events (SSE: `POST /api/v1/personalize/chat/stream`) + `ReadableStream` (`AIStreamingConsultant.tsx`) | ✅ Completed |
 | **Week 3** | 1 Dec – 5 Dec | **Function Calling / Tool Use** | Gemini Tool Calling (`POST /api/v1/personalize/agent/query`) querying `search_medicine_database` & `check_drug_interaction` | ✅ Completed |
-| **Week 4** | 8 Dec – 12 Dec | **RAG — Embeddings & Vector Retrieval** | Chunks monographs into vector embeddings, semantic nearest-neighbor retrieval for clinical grounding | ⏳ Up Next |
+| **Week 4** | 8 Dec – 12 Dec | **RAG — Embeddings & Vector Retrieval** | In-memory Cosine Vector Store + passage chunking + citation grounding (`POST /api/v1/personalize/rag/query`) | ✅ Completed |
 
 

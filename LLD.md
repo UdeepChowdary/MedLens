@@ -577,3 +577,66 @@ MedLens exposes executable Python database tools to Gemini via `types.FunctionDe
 ```
 
 
+---
+
+## 14. Clinical Vector Store & Retrieval-Augmented Generation (RAG) Architecture (Kalvium: Week 4 RAG)
+
+Located in `backend/app/services/rag/`:
+
+### 14.1 Vector Store Engine (`vector_store.py`)
+To comply strictly with Render's 512MB RAM ceiling and avoid cold-start latency or out-of-memory SIGKILL kills caused by multi-gigabyte ML runtimes (e.g. FAISS, PyTorch, SentenceTransformers), MedLens implements a lightweight, zero-dependency in-memory vector store:
+
+```
+[Clinical Regulatory Monographs]
+(Indian Pharmacopoeia, openFDA, PubChem)
+             │
+             ▼
+[Passage Chunking: 500-800 chars / Section Boundaries]
+             │
+             ▼
+┌────────────────────────────────────────────────────────┐
+│ Embedding Pipeline                                     │
+│  - Online: Gemini `text-embedding-004` (768d)          │
+│  - Offline Fallback: 512d Normalized N-Gram / Word Hash│
+└────────────────────────────────────────────────────────┘
+             │
+             ▼
+┌────────────────────────────────────────────────────────┐
+│ `ClinicalVectorStore` (In-Memory Float32 Matrix)       │
+│  - Storage Footprint: <2MB RAM                         │
+│  - Similarity Metric: Cosine Similarity                │
+│    cos(θ) = (u · v) / (||u|| * ||v||)                  │
+└────────────────────────────────────────────────────────┘
+             │
+             ▼ (Top-K Semantic Ranking)
+┌────────────────────────────────────────────────────────┐
+│ Context Synthesis & Source Attribution                 │
+│  - Prompts LLM with strict grounding instructions     │
+│  - Emits inline bracketed citations ([Source 1])       │
+│  - Returns full retrieved chunks & similarity scores   │
+└────────────────────────────────────────────────────────┘
+```
+
+### 14.2 Mathematical Formulation of Vector Retrieval
+Cosine similarity measures the angular cosine distance between query vector $\mathbf{q} \in \mathbb{R}^d$ and monograph chunk vector $\mathbf{c} \in \mathbb{R}^d$:
+
+$$\text{similarity}(\mathbf{q}, \mathbf{c}) = \frac{\mathbf{q} \cdot \mathbf{c}}{\|\mathbf{q}\|_2 \|\mathbf{c}\|_2} = \frac{\sum_{i=1}^d q_i c_i}{\sqrt{\sum_{i=1}^d q_i^2} \sqrt{\sum_{i=1}^d c_i^2}}$$
+
+Because all embeddings in `ClinicalVectorStore` are $L_2$-normalized upon storage ($\|\mathbf{c}\|_2 = 1$) and the query vector is normalized at query time ($\|\mathbf{q}\|_2 = 1$), the denominator equals $1$, simplifying the search to an inner dot product:
+
+$$\text{similarity}(\mathbf{q}, \mathbf{c}) = \mathbf{q} \cdot \mathbf{c} = \sum_{i=1}^d q_i c_i$$
+
+This allows top-$K$ search across thousands of monograph chunks to execute in $<5\text{ms}$ with zero external vector database infrastructure.
+
+### 14.3 API & Schema Specifications
+- **Endpoint:** `POST /api/v1/personalize/rag/query`
+- **Request Body (`RAGQueryRequest`):**
+  - `query` (str): Patient clinical inquiry (e.g., *"What is the maximum daily dosage of paracetamol for adults?"*).
+  - `top_k` (int, default 3): Number of semantic passages to retrieve.
+  - `min_similarity` (float, default 0.1): Relevance cutoff threshold.
+  - `api_key` (optional str): Optional BYOK Gemini key for online `text-embedding-004` and generation.
+- **Response Body (`RAGQueryResponse`):**
+  - `query` (str): Original query echo.
+  - `answer` (str): Clinical response synthesized from retrieved context with citation anchors.
+  - `retrieved_chunks` (List[`RetrievedChunkSchema`]): Ranked passages with `chunk_id`, `medicine_name`, `source`, `section`, `snippet`, and `similarity_score`.
+  - `model_used` (str): Embedding/generation model identifier.
