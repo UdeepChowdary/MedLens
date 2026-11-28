@@ -29,12 +29,20 @@ def setup_database():
         async with async_session_factory() as session:
             await seed_database(session)
     asyncio.run(_init())
+    yield
+    asyncio.run(engine.dispose())
+    try:
+        from app.database.mongodb import mongo_feedback_repo
+        mongo_feedback_repo.close()
+    except Exception:
+        pass
 
 
 @pytest.fixture(scope="session")
 def client() -> TestClient:
     """Synchronous test client for endpoint assertions with explicit mock engine for hermetic testing."""
-    return TestClient(fastapi_app, headers={"X-OCR-Engine": "mock"})
+    with TestClient(fastapi_app, headers={"X-OCR-Engine": "mock"}) as test_client:
+        yield test_client
 
 
 @pytest.fixture

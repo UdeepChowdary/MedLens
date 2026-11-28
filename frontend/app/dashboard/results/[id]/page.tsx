@@ -17,24 +17,26 @@ import {
   toIngredientId,
   formatSaltName,
   findDuplicateActiveSalts,
+  findAllergyConflict,
   DuplicateTherapyWarning,
 } from "@/lib/medications";
 
 function computeAllergyMatches(data: AnalysisResponse, userAllergies: string[]) {
   const matches: { ingredient: string; allergy: string }[] = [];
-  const allIngredients = [
-    ...data.active_ingredients.map((a) => a.canonical_name),
-    ...data.active_ingredients.map((a) => a.raw_label_text),
-    ...data.inactive_ingredients.map((e) => e.canonical_name),
-  ];
+  const allIngredients = Array.from(
+    new Set([
+      ...data.active_ingredients.map((a) => a.canonical_name),
+      ...data.inactive_ingredients.map((e) => e.canonical_name),
+    ])
+  );
 
   for (const allergy of userAllergies) {
-    const al = allergy.toLowerCase().trim();
+    const al = allergy.trim();
     if (!al) continue;
     for (const ing of allIngredients) {
-      const ingLower = ing.toLowerCase();
-      if (ingLower.includes(al) || al.includes(ingLower)) {
-        matches.push({ ingredient: ing, allergy });
+      const conflictLabel = findAllergyConflict(ing, al);
+      if (conflictLabel) {
+        matches.push({ ingredient: conflictLabel, allergy });
         break;
       }
     }

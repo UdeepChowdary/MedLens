@@ -19,7 +19,7 @@ import app.models  # Ensure all SQLAlchemy models are registered on Base.metadat
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initializes database schema and ensures baseline pharmaceutical seed catalog exists."""
+    """Initializes database schema, seeds catalog, and disposes engines cleanly on shutdown."""
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
@@ -30,7 +30,18 @@ async def lifespan(app: FastAPI):
         logger.info("Database schemas and seed monographs successfully verified.")
     except Exception as exc:
         logger.warning(f"Database auto-initialization warning: {exc}")
-    yield
+    try:
+        yield
+    finally:
+        try:
+            await engine.dispose()
+        except Exception:
+            pass
+        try:
+            from app.database.mongodb import mongo_feedback_repo
+            mongo_feedback_repo.close()
+        except Exception:
+            pass
 
 
 def _build_cors_config(cors_origins: List[str]) -> Tuple[List[str], Optional[str]]:

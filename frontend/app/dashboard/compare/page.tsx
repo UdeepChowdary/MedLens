@@ -205,7 +205,7 @@ const DISEASE_CATEGORIES: DiseaseCategory[] = [
         tags: ["Bronchial Protection", "Night Symptoms", "Maintenance"],
       },
       {
-        id: "benadryl-cough",
+        id: "benadryl-syrup",
         name: "Benadryl Cough Formula",
         salt: "Diphenhydramine + Ammonium Chloride",
         strength: "Syrup Formulation",
@@ -742,9 +742,9 @@ export default function CompareByDiseasePage() {
                   textAlign: "left",
                   padding: "18px",
                   borderRadius: "14px",
-                  backgroundColor: isSelected ? "#eff6ff" : "white",
+                  backgroundColor: isSelected ? "var(--surface-blue)" : "var(--card-bg)",
                   border: isSelected ? "2px solid var(--blue)" : "1px solid var(--border)",
-                  boxShadow: isSelected ? "0 4px 12px rgba(37,99,235,0.12)" : "0 1px 3px rgba(0,0,0,0.03)",
+                  boxShadow: isSelected ? "0 4px 12px rgba(37,99,235,0.12)" : "var(--shadow-sm)",
                   cursor: "pointer",
                   transition: "all 0.15s ease",
                   display: "flex",
@@ -759,7 +759,7 @@ export default function CompareByDiseasePage() {
                       fontSize: "11px",
                       fontWeight: 700,
                       backgroundColor: "var(--blue)",
-                      color: "white",
+                      color: "#ffffff",
                       padding: "2px 8px",
                       borderRadius: "10px"
                     }}>
@@ -775,7 +775,7 @@ export default function CompareByDiseasePage() {
                     {disease.description}
                   </p>
                 </div>
-                <div style={{ marginTop: "auto", paddingTop: "6px", fontSize: "11.5px", color: "#64748b", fontWeight: 500 }}>
+                <div style={{ marginTop: "auto", paddingTop: "6px", fontSize: "11.5px", color: "var(--text-muted)", fontWeight: 500 }}>
                   {disease.medicines.length} Relevant Medicines
                 </div>
               </button>
@@ -830,8 +830,8 @@ export default function CompareByDiseasePage() {
             style={{
               padding: "7px 14px",
               borderRadius: "8px",
-              border: "1px solid #bfdbfe",
-              backgroundColor: "#eff6ff",
+              border: "1px solid var(--blue-border)",
+              backgroundColor: "var(--surface-blue)",
               color: "var(--blue)",
               fontSize: "12.5px",
               fontWeight: 600,
@@ -856,7 +856,7 @@ export default function CompareByDiseasePage() {
                   border: isSlotA || isSlotB ? "2px solid var(--blue)" : "1px solid var(--border)",
                   borderRadius: "12px",
                   padding: "18px",
-                  backgroundColor: isSlotA ? "#f0f7ff" : isSlotB ? "#faf5ff" : "#f8fafc",
+                  backgroundColor: isSlotA ? "var(--surface-blue)" : isSlotB ? "var(--surface-alt)" : "var(--surface)",
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
@@ -876,12 +876,12 @@ export default function CompareByDiseasePage() {
 
                     {/* Slot Indicator Pills */}
                     {isSlotA && (
-                      <span style={{ backgroundColor: "var(--blue)", color: "white", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 700 }}>
+                      <span style={{ backgroundColor: "var(--blue)", color: "#ffffff", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 700 }}>
                         SLOT A
                       </span>
                     )}
                     {isSlotB && (
-                      <span style={{ backgroundColor: "#7c3aed", color: "white", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 700 }}>
+                      <span style={{ backgroundColor: "#7c3aed", color: "#ffffff", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 700 }}>
                         SLOT B
                       </span>
                     )}
@@ -895,8 +895,9 @@ export default function CompareByDiseasePage() {
                       fontWeight: 600,
                       padding: "3px 8px",
                       borderRadius: "6px",
-                      backgroundColor: "#e2e8f0",
-                      color: "#334155"
+                      backgroundColor: "var(--surface-alt)",
+                      border: "1px solid var(--border)",
+                      color: "var(--text-primary)"
                     }}>
                       {med.salt} ({med.strength})
                     </span>
@@ -908,8 +909,9 @@ export default function CompareByDiseasePage() {
                       marginBottom: "10px",
                       padding: "6px 10px",
                       borderRadius: "6px",
-                      backgroundColor: "#fee2e2",
-                      color: "#b91c1c",
+                      backgroundColor: "var(--red-dim)",
+                      border: "1px solid var(--border-red)",
+                      color: "var(--red)",
                       fontSize: "11.5px",
                       fontWeight: 600,
                       display: "flex",
@@ -928,14 +930,14 @@ export default function CompareByDiseasePage() {
 
                   {/* Generic Alternative & Savings */}
                   <div style={{
-                    backgroundColor: "white",
+                    backgroundColor: "var(--card-bg)",
                     border: "1px solid var(--border)",
                     borderRadius: "8px",
                     padding: "8px 10px",
                     marginBottom: "14px",
                     fontSize: "11.5px"
                   }}>
-                    <div style={{ color: "#166534", fontWeight: 600, display: "flex", justifyContent: "space-between" }}>
+                    <div style={{ color: "var(--green)", fontWeight: 600, display: "flex", justifyContent: "space-between" }}>
                       <span>Jan Aushadhi Alternative:</span>
                       <span>{med.genericSavings}</span>
                     </div>
@@ -954,8 +956,8 @@ export default function CompareByDiseasePage() {
                       padding: "6px 10px",
                       borderRadius: "6px",
                       border: isSlotA ? "1px solid var(--blue)" : "1px solid var(--border)",
-                      backgroundColor: isSlotA ? "var(--blue)" : "white",
-                      color: isSlotA ? "white" : "var(--text-primary)",
+                      backgroundColor: isSlotA ? "var(--blue)" : "var(--card-bg)",
+                      color: isSlotA ? "#ffffff" : "var(--text-primary)",
                       fontSize: "12px",
                       fontWeight: 600,
                       cursor: "pointer"
@@ -970,8 +972,8 @@ export default function CompareByDiseasePage() {
                       padding: "6px 10px",
                       borderRadius: "6px",
                       border: isSlotB ? "1px solid #7c3aed" : "1px solid var(--border)",
-                      backgroundColor: isSlotB ? "#7c3aed" : "white",
-                      color: isSlotB ? "white" : "var(--text-primary)",
+                      backgroundColor: isSlotB ? "#7c3aed" : "var(--card-bg)",
+                      color: isSlotB ? "#ffffff" : "var(--text-primary)",
                       fontSize: "12px",
                       fontWeight: 600,
                       cursor: "pointer"
@@ -988,12 +990,12 @@ export default function CompareByDiseasePage() {
 
       {/* STEP 3: Side-by-Side Comparison Workspace */}
       <div style={{
-        backgroundColor: "white",
+        backgroundColor: "var(--card-bg)",
         border: "1px solid var(--border)",
         borderRadius: "16px",
         padding: "32px",
         marginBottom: "32px",
-        boxShadow: "0 2px 8px rgba(0,0,0,0.04)"
+        boxShadow: "var(--shadow-sm)"
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "24px" }}>
           <span style={{
@@ -1004,7 +1006,7 @@ export default function CompareByDiseasePage() {
             height: "28px",
             borderRadius: "50%",
             backgroundColor: "var(--blue)",
-            color: "white",
+            color: "#ffffff",
             fontWeight: "bold",
             fontSize: "14px"
           }}>
@@ -1020,8 +1022,8 @@ export default function CompareByDiseasePage() {
           {/* Medicine A Card */}
           <div style={{
             flex: "1 1 300px",
-            backgroundColor: "#f0f7ff",
-            border: "2px solid #93c5fd",
+            backgroundColor: "var(--surface-blue)",
+            border: "2px solid var(--blue-border)",
             borderRadius: "12px",
             padding: "20px"
           }}>
@@ -1034,7 +1036,7 @@ export default function CompareByDiseasePage() {
             <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: "0 0 10px 0" }}>
               {medItemA.manufacturer}
             </p>
-            <div style={{ fontSize: "13px", fontWeight: 600, color: "#1e3a8a", backgroundColor: "white", padding: "6px 10px", borderRadius: "6px", display: "inline-block" }}>
+            <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--blue)", backgroundColor: "var(--card-bg)", border: "1px solid var(--blue-border)", padding: "6px 10px", borderRadius: "6px", display: "inline-block" }}>
               {medItemA.salt} ({medItemA.strength})
             </div>
           </div>
@@ -1045,7 +1047,7 @@ export default function CompareByDiseasePage() {
             height: "44px",
             borderRadius: "50%",
             backgroundColor: "var(--blue)",
-            color: "white",
+            color: "#ffffff",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -1059,8 +1061,8 @@ export default function CompareByDiseasePage() {
           {/* Medicine B Card */}
           <div style={{
             flex: "1 1 300px",
-            backgroundColor: "#faf5ff",
-            border: "2px solid #d8b4fe",
+            backgroundColor: "var(--surface-alt)",
+            border: "2px solid var(--border)",
             borderRadius: "12px",
             padding: "20px"
           }}>
@@ -1073,7 +1075,7 @@ export default function CompareByDiseasePage() {
             <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: "0 0 10px 0" }}>
               {medItemB.manufacturer}
             </p>
-            <div style={{ fontSize: "13px", fontWeight: 600, color: "#581c87", backgroundColor: "white", padding: "6px 10px", borderRadius: "6px", display: "inline-block" }}>
+            <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)", backgroundColor: "var(--card-bg)", border: "1px solid var(--border)", padding: "6px 10px", borderRadius: "6px", display: "inline-block" }}>
               {medItemB.salt} ({medItemB.strength})
             </div>
           </div>
@@ -1098,7 +1100,7 @@ export default function CompareByDiseasePage() {
         </div>
 
         {brandA === brandB && (
-          <p style={{ textAlign: "center", color: "#dc2626", fontSize: "13px", marginTop: "10px" }}>
+          <p style={{ textAlign: "center", color: "var(--red)", fontSize: "13px", marginTop: "10px" }}>
             Please select two different medicines to perform a side-by-side comparison.
           </p>
         )}

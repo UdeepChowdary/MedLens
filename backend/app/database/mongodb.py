@@ -172,6 +172,18 @@ class MongoFeedbackRepository:
             formatted["id"] = str(formatted.pop("_id"))
         return formatted
 
+    def close(self) -> None:
+        """Closes underlying Motor MongoClient resources cleanly on shutdown."""
+        if self._client is not None:
+            try:
+                self._client.close()
+            except Exception:
+                pass
+            self._client = None
+            self._db = None
+            self._collection = None
+            self._is_connected = False
+
 
 # Singleton instance
 mongo_feedback_repo = MongoFeedbackRepository()

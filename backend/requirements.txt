@@ -25,5 +25,7 @@ pytesseract>=0.3.13
 # paddlepaddle>=3.0.0
 # paddleocr>=3.7.0
 
-# BYOK AI Personalization (Google Gemini API)
+# BYOK AI Personalization & Firebase Public-Cert Auth Verification
 google-genai>=0.1.1
+google-auth>=2.29.0
+requests>=2.31.0

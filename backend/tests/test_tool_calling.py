@@ -141,3 +141,20 @@ async def test_clinical_agent_non_blocking_gemini_tool_calls(monkeypatch: pytest
         assert res_sync.is_ai_powered is True
         assert len(res_sync.tool_calls) == 1
         assert "thread offload" in res_sync.answer
+
+
+@pytest.mark.asyncio
+async def test_dietary_query_does_not_treat_food_as_drug():
+    """Verify 'take <drug> with food or milk?' does not invoke check_drug_interaction with 'food or milk'."""
+    async with async_session_factory() as session:
+        agent = ClinicalAgentService(session)
+        req = AgentQueryRequest(
+            user_query="Can I take this medicine with food or milk?",
+            current_product="Dolo 650",
+        )
+        res = await agent.query_agent(req)
+        tool_names = [tc.tool_name for tc in res.tool_calls]
+        assert "check_drug_interaction" not in tool_names
+        assert "search_medicine_database" in tool_names
+        assert "get_monograph_safety" in tool_names
+        assert all("food" not in str(tc.tool_args).lower() for tc in res.tool_calls)

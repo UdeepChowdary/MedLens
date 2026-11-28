@@ -146,6 +146,90 @@ SEED_MONOGRAPH_CHUNKS = [
             "concomitant use of iodinated radiocontrast agents, acute heart failure, and excessive alcohol ingestion."
         ),
     },
+    {
+        "chunk_id": "chunk-telmisartan-01",
+        "medicine_name": "Telmisartan IP (Telma 40)",
+        "source_name": "DailyMed Micardis & PubChem CID 65999",
+        "jurisdiction": "US / GLOBAL",
+        "section": "BOXED WARNING PREGNANCY FETAL TOXICITY",
+        "text": (
+            "Telmisartan is an angiotensin II receptor blocker (ARB) indicated for hypertension and cardiovascular risk reduction. "
+            "BOXED WARNING: When pregnancy is detected, discontinue Telmisartan as soon as possible. Drugs acting directly on the "
+            "renin-angiotensin system can cause injury and death to the developing fetus during the second and third trimesters."
+        ),
+    },
+    {
+        "chunk_id": "chunk-atorvastatin-01",
+        "medicine_name": "Atorvastatin Calcium IP (Atorva / Lipitor)",
+        "source_name": "DailyMed Lipitor & FDA CYP3A4 Label",
+        "jurisdiction": "US / GLOBAL",
+        "section": "LIPID LOWERING & MYOPATHY INTERACTIONS",
+        "text": (
+            "Atorvastatin inhibits HMG-CoA reductase to reduce LDL cholesterol and triglycerides. Contraindicated in active liver disease "
+            "or unexplained persistent transaminase elevations. Strong CYP3A4 inhibitors (including Fluconazole and Clarithromycin) elevate "
+            "plasma atorvastatin levels, increasing risk of severe myopathy and rhabdomyolysis."
+        ),
+    },
+    {
+        "chunk_id": "chunk-clopidogrel-01",
+        "medicine_name": "Clopidogrel Bisulfate IP (Clopilet 75)",
+        "source_name": "FDA Drug Safety Communication & DailyMed Plavix",
+        "jurisdiction": "US / GLOBAL",
+        "section": "CYP2C19 ACTIVATION & OMEPRAZOLE INTERACTION",
+        "text": (
+            "Clopidogrel is an antiplatelet prodrug requiring hepatic CYP2C19 bioactivation. BOXED WARNING: Co-administration with Omeprazole "
+            "or Esomeprazole strongly inhibits CYP2C19 and reduces active antiplatelet protection against stent thrombosis and myocardial infarction. "
+            "Pantoprazole has markedly less CYP2C19 inhibition when gastric acid suppression is required."
+        ),
+    },
+    {
+        "chunk_id": "chunk-ciprofloxacin-01",
+        "medicine_name": "Ciprofloxacin IP (Ciplox 500)",
+        "source_name": "DailyMed Cipro & Indian Pharmacopoeia",
+        "jurisdiction": "IN / US",
+        "section": "BOXED WARNING TENDONITIS & MINERAL CHELATION",
+        "text": (
+            "Ciprofloxacin is a fluoroquinolone antibacterial agent. BOXED WARNING: Fluoroquinolones are associated with disabling tendinitis, "
+            "tendon rupture, peripheral neuropathy, and CNS effects. Do not take concurrently with dairy/milk, calcium, iron, or antacids "
+            "containing aluminum/magnesium; separate by at least 2 hours before or 6 hours after polyvalent cations."
+        ),
+    },
+    {
+        "chunk_id": "chunk-metoprolol-01",
+        "medicine_name": "Metoprolol Succinate IP (Betaloc 25)",
+        "source_name": "DailyMed Toprol-XL & PubChem CID 5360334",
+        "jurisdiction": "US / GLOBAL",
+        "section": "BETA-BLOCKER RESPIRATORY & CARDIAC PRECAUTIONS",
+        "text": (
+            "Metoprolol is a beta-1 selective adrenoceptor blocker used for hypertension, angina, and heart failure. Contraindicated in severe "
+            "bradycardia, second- or third-degree heart block, and cardiogenic shock. Patients with bronchial asthma or COPD should generally "
+            "avoid beta-blockers due to potential bronchospasm unless carefully titrated under specialist supervision."
+        ),
+    },
+    {
+        "chunk_id": "chunk-levothyroxine-01",
+        "medicine_name": "Levothyroxine Sodium IP (Thyronorm 25)",
+        "source_name": "DailyMed Synthroid & Indian Pharmacopoeia",
+        "jurisdiction": "IN / US",
+        "section": "EMPTY STOMACH TIMING & ABSORPTION",
+        "text": (
+            "Levothyroxine is synthetic T4 hormone replacement for hypothyroidism. Take once daily on an empty stomach with a full glass of water "
+            "30 to 60 minutes before breakfast. Separate administration by at least 4 hours from iron, calcium supplements, and antacids "
+            "to prevent impaired intestinal absorption."
+        ),
+    },
+    {
+        "chunk_id": "chunk-azithromycin-01",
+        "medicine_name": "Azithromycin IP (Azithral 500)",
+        "source_name": "DailyMed Zithromax & PubChem CID 447043",
+        "jurisdiction": "US / GLOBAL",
+        "section": "MACROLIDE TISSUE DISTRIBUTION & QT PROLONGATION",
+        "text": (
+            "Azithromycin is a macrolide antibiotic inhibiting bacterial 50S ribosomal protein synthesis with prolonged intracellular tissue "
+            "half-life enabling 3-to-5 day courses. Precautions: May prolong cardiac QT interval and trigger Torsades de Pointes in patients "
+            "with known QT prolongation, hypokalemia, or concurrent Class IA/III antiarrhythmics."
+        ),
+    },
 ]
 
 

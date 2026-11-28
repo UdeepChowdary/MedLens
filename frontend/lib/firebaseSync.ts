@@ -4,6 +4,7 @@ import { db } from "./firebase";
 export interface UserHealthProfile {
   allergies: string[];
   conditions: string[];
+  medications?: string[];
   updatedAt?: string;
 }
 
@@ -24,6 +25,7 @@ export async function saveProfileToFirestore(
         profile: {
           allergies: profile.allergies,
           conditions: profile.conditions,
+          medications: profile.medications ?? [],
           updatedAt: new Date().toISOString(),
         },
       },
@@ -52,12 +54,16 @@ export async function loadProfileFromFirestore(
         const profile: UserHealthProfile = {
           allergies: Array.isArray(data.profile.allergies) ? data.profile.allergies : [],
           conditions: Array.isArray(data.profile.conditions) ? data.profile.conditions : [],
+          medications: Array.isArray(data.profile.medications) ? data.profile.medications : undefined,
           updatedAt: data.profile.updatedAt,
         };
         // Sync to local device cache
         try {
           localStorage.setItem("medlens_user_allergies", JSON.stringify(profile.allergies));
           localStorage.setItem("medlens_user_conditions", JSON.stringify(profile.conditions));
+          if (profile.medications) {
+            localStorage.setItem("medlens_user_medications", JSON.stringify(profile.medications));
+          }
         } catch {
           // Ignore local storage error
         }

@@ -199,16 +199,21 @@ Perform a rigorous personalized safety evaluation. Output a JSON object with EXA
         allergy_matches: List[AllergyMatch] = []
         overall_severity = "safe"
 
-        # Check allergies
+        actives_text = " ".join(actives)
+
+        # Check allergies (direct + pharmacological class cross-reactivity)
         for user_allergy in request.user_allergies:
             u_all = user_allergy.lower().strip()
             if not u_all:
                 continue
 
-            # Direct match check
+            # Direct match check (including Paracetamol <-> Acetaminophen alias)
             matched_active = None
             for act in actives:
                 if u_all in act or act in u_all:
+                    matched_active = act
+                    break
+                if ("paracetamol" in u_all or "acetaminophen" in u_all) and ("paracetamol" in act or "acetaminophen" in act):
                     matched_active = act
                     break
 
@@ -222,12 +227,15 @@ Perform a rigorous personalized safety evaluation. Output a JSON object with EXA
                         explanation=f"ALERT: This medication contains '{matched_active.capitalize()}', which directly matches your documented allergy to '{user_allergy}'. Do not ingest without medical clearance.",
                     )
                 )
-            elif any(cls_kw in u_all for cls_kw in ["nsaid", "sulfa", "penicillin", "beta-lactam", "ppi", "proton pump"]):
-                # Class check
+            else:
                 is_ppi = any("prazole" in act for act in actives)
-                is_nsaid = any(k in " ".join(actives) for k in ["paracetamol", "ibuprofen", "aspirin", "diclofenac", "naproxen"])
+                is_nsaid = any(k in actives_text for k in ["ibuprofen", "aspirin", "acetylsalicylic", "diclofenac", "naproxen", "aceclofenac", "mefenamic"])
+                is_penicillin = any(k in actives_text for k in ["amoxicillin", "ampicillin", "penicillin", "clavulan", "piperacillin"])
+                is_macrolide = any(k in actives_text for k in ["azithromycin", "erythromycin", "clarithromycin"])
+                is_fluoroquinolone = any(k in actives_text for k in ["ciprofloxacin", "ofloxacin", "levofloxacin"])
+
                 if ("ppi" in u_all or "proton pump" in u_all) and is_ppi:
-                    overall_severity = "high_risk"
+                    overall_severity = "contraindicated"
                     allergy_matches.append(
                         AllergyMatch(
                             allergen=user_allergy,
@@ -236,14 +244,44 @@ Perform a rigorous personalized safety evaluation. Output a JSON object with EXA
                             explanation=f"This medicine is a Proton Pump Inhibitor (PPI), which presents severe cross-reactivity with your documented {user_allergy} allergy.",
                         )
                     )
-                elif "nsaid" in u_all and is_nsaid:
-                    overall_severity = "high_risk"
+                elif ("penicillin" in u_all or "beta-lactam" in u_all or "beta lactam" in u_all) and is_penicillin:
+                    overall_severity = "contraindicated"
+                    allergy_matches.append(
+                        AllergyMatch(
+                            allergen=user_allergy,
+                            severity="high",
+                            reaction_type="Beta-Lactam Class Cross-Reactivity",
+                            explanation=f"This formulation contains a penicillin-class beta-lactam antibiotic, which is strictly contraindicated with your documented '{user_allergy}' allergy.",
+                        )
+                    )
+                elif ("nsaid" in u_all or "aspirin" in u_all or "salicylate" in u_all) and is_nsaid:
+                    overall_severity = "high_risk" if overall_severity != "contraindicated" else overall_severity
                     allergy_matches.append(
                         AllergyMatch(
                             allergen=user_allergy,
                             severity="high",
                             reaction_type="Class Cross-Reactivity Risk",
-                            explanation=f"Active ingredients may present sensitivity with your documented {user_allergy} allergy.",
+                            explanation=f"This medicine contains an NSAID / salicylate component that may trigger bronchospasm or severe hypersensitivity in patients allergic to '{user_allergy}'.",
+                        )
+                    )
+                elif "macrolide" in u_all and is_macrolide:
+                    overall_severity = "contraindicated"
+                    allergy_matches.append(
+                        AllergyMatch(
+                            allergen=user_allergy,
+                            severity="high",
+                            reaction_type="Macrolide Class Cross-Reactivity",
+                            explanation=f"This antibiotic belongs to the macrolide family and conflicts with your '{user_allergy}' allergy.",
+                        )
+                    )
+                elif ("quinolone" in u_all or "cipro" in u_all) and is_fluoroquinolone:
+                    overall_severity = "contraindicated"
+                    allergy_matches.append(
+                        AllergyMatch(
+                            allergen=user_allergy,
+                            severity="high",
+                            reaction_type="Fluoroquinolone Class Cross-Reactivity",
+                            explanation=f"This antibiotic belongs to the fluoroquinolone class and conflicts with your '{user_allergy}' allergy.",
                         )
                     )
                 else:
@@ -252,29 +290,103 @@ Perform a rigorous personalized safety evaluation. Output a JSON object with EXA
                             allergen=user_allergy,
                             severity="none",
                             reaction_type="No Direct Conflict",
-                            explanation=f"No direct pharmacological cross-reaction detected between {user_allergy} and active formulation.",
+                            explanation=f"No documented allergy cross-reaction identified for '{user_allergy}'.",
                         )
                     )
-            else:
-                allergy_matches.append(
-                    AllergyMatch(
-                        allergen=user_allergy,
-                        severity="none",
-                        reaction_type="No Direct Conflict",
-                        explanation=f"No documented allergy cross-reaction identified for '{user_allergy}'.",
-                    )
-                )
 
-        # Check conditions
+        # Check conditions across major therapeutic classes
         condition_matches: List[ConditionMatch] = []
         is_pantoprazole = any("pantoprazole" in act or "prazole" in act for act in actives)
+        is_arb = any(k in actives_text for k in ["telmisartan", "losartan"])
+        is_metformin = "metformin" in actives_text
+        is_nsaid_drug = any(k in actives_text for k in ["ibuprofen", "diclofenac", "aceclofenac", "mefenamic", "aspirin"])
+        is_paracetamol = "paracetamol" in actives_text or "acetaminophen" in actives_text
+        is_betablocker = any(k in actives_text for k in ["metoprolol", "atenolol", "propranolol"])
+
+        def _escalate(target: str) -> None:
+            nonlocal overall_severity
+            rank = {"safe": 0, "caution": 1, "high_risk": 2, "contraindicated": 3}
+            if rank.get(target, 0) > rank.get(overall_severity, 0):
+                overall_severity = target
 
         for cond in request.user_conditions:
             c_lower = cond.lower().strip()
             if not c_lower:
                 continue
 
-            if is_pantoprazole:
+            if is_arb and any(k in c_lower for k in ["pregnan", "breastfeed", "lactat"]):
+                _escalate("contraindicated")
+                condition_matches.append(
+                    ConditionMatch(
+                        condition=cond,
+                        compatibility="contraindicated",
+                        clinical_note="BOXED WARNING: Angiotensin II receptor blockers (Telmisartan/Losartan) can cause fetal injury or death during pregnancy. Discontinue and contact your physician immediately.",
+                    )
+                )
+            elif is_arb and any(k in c_lower for k in ["kidney", "renal", "hypertension", "bp", "blood pressure"]):
+                if any(k in c_lower for k in ["hypertension", "bp", "blood pressure"]):
+                    condition_matches.append(
+                        ConditionMatch(
+                            condition=cond,
+                            compatibility="beneficial",
+                            clinical_note=f"Therapeutically indicated for management of {cond}. Monitor blood pressure and serum potassium regularly.",
+                        )
+                    )
+                else:
+                    _escalate("caution")
+                    condition_matches.append(
+                        ConditionMatch(
+                            condition=cond,
+                            compatibility="caution",
+                            clinical_note="Caution advised: ARBs require close monitoring of serum creatinine and potassium in patients with renal impairment.",
+                        )
+                    )
+            elif is_metformin and any(k in c_lower for k in ["kidney", "renal", "liver", "hepatic", "heart failure"]):
+                _escalate("high_risk" if "kidney" in c_lower or "renal" in c_lower else "caution")
+                condition_matches.append(
+                    ConditionMatch(
+                        condition=cond,
+                        compatibility="contraindicated" if "kidney" in c_lower or "renal" in c_lower else "caution",
+                        clinical_note="BOXED WARNING: Metformin carries lactic acidosis risk in severe renal impairment (eGFR < 30 mL/min), hepatic dysfunction, or acute heart failure.",
+                    )
+                )
+            elif is_metformin and "diabet" in c_lower:
+                condition_matches.append(
+                    ConditionMatch(
+                        condition=cond,
+                        compatibility="beneficial",
+                        clinical_note=f"First-line therapy for {cond}. Take with meals to minimize gastrointestinal upset and monitor kidney function periodically.",
+                    )
+                )
+            elif is_nsaid_drug and any(k in c_lower for k in ["ulcer", "gerd", "acid", "gastric", "bleed", "kidney", "renal", "pregnan", "asthma", "hypertension"]):
+                is_contra = any(k in c_lower for k in ["ulcer", "bleed", "pregnan"])
+                _escalate("contraindicated" if is_contra else "caution")
+                condition_matches.append(
+                    ConditionMatch(
+                        condition=cond,
+                        compatibility="contraindicated" if is_contra else "caution",
+                        clinical_note=f"NSAIDs can aggravate {cond} (GI mucosal bleeding/ulceration, renal vasoconstriction, fluid retention, or NSAID-sensitive bronchospasm).",
+                    )
+                )
+            elif is_paracetamol and any(k in c_lower for k in ["liver", "hepatic", "cirrhosis", "alcohol"]):
+                _escalate("high_risk")
+                condition_matches.append(
+                    ConditionMatch(
+                        condition=cond,
+                        compatibility="caution",
+                        clinical_note="Hepatic caution: Paracetamol is metabolized by the liver. Patients with liver disease must reduce total daily dosage (<= 2,000 mg/day) or consult their physician.",
+                    )
+                )
+            elif is_betablocker and any(k in c_lower for k in ["asthma", "copd", "bronch"]):
+                _escalate("high_risk")
+                condition_matches.append(
+                    ConditionMatch(
+                        condition=cond,
+                        compatibility="caution",
+                        clinical_note="Respiratory caution: Beta-blockers may precipitate bronchospasm in patients with asthma or COPD; confirm cardioselective dosing with your doctor.",
+                    )
+                )
+            elif is_pantoprazole:
                 if any(k in c_lower for k in ["gerd", "acid", "reflux", "heartburn", "ulcer", "gastritis"]):
                     condition_matches.append(
                         ConditionMatch(
@@ -284,18 +396,16 @@ Perform a rigorous personalized safety evaluation. Output a JSON object with EXA
                         )
                     )
                 elif any(k in c_lower for k in ["kidney", "renal", "nephritis"]):
-                    if overall_severity == "safe":
-                        overall_severity = "caution"
+                    _escalate("caution")
                     condition_matches.append(
                         ConditionMatch(
                             condition=cond,
                             compatibility="caution",
-                            clinical_note=f"Caution advised: Acute interstitial nephritis has been reported rarely with proton pump inhibitor therapy. Monitor kidney parameters if using long-term.",
+                            clinical_note="Caution advised: Acute interstitial nephritis has been reported rarely with proton pump inhibitor therapy. Monitor kidney parameters if using long-term.",
                         )
                     )
                 elif any(k in c_lower for k in ["bone", "osteoporosis", "fracture", "magnesium", "hypomagnesemia"]):
-                    if overall_severity == "safe":
-                        overall_severity = "caution"
+                    _escalate("caution")
                     condition_matches.append(
                         ConditionMatch(
                             condition=cond,
@@ -304,8 +414,7 @@ Perform a rigorous personalized safety evaluation. Output a JSON object with EXA
                         )
                     )
                 elif any(k in c_lower for k in ["liver", "hepatic", "cirrhosis"]):
-                    if overall_severity == "safe":
-                        overall_severity = "caution"
+                    _escalate("caution")
                     condition_matches.append(
                         ConditionMatch(
                             condition=cond,

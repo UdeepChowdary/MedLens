@@ -106,7 +106,7 @@ class ClinicalVectorStore:
     ) -> MonographChunk:
         """Adds a chunk to the vector store with automatic offline embedding if omitted."""
         if not embedding:
-            full_context = f"{medicine_name} {section} {text}"
+            full_context = f"{medicine_name} {medicine_name} {medicine_name} {section} {text}"
             embedding = _compute_offline_embedding(full_context)
         else:
             embedding = _l2_normalize(embedding)

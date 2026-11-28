@@ -228,7 +228,12 @@ export default function ScanPage() {
       );
     }, 1450);
 
-    timerRef.current.push(t1, t2, t3);
+    const t4 = setTimeout(() => {
+      if (scanSessionRef.current !== activeSession) return;
+      setStageMessage("Server is analyzing (waking up cloud worker if idle — up to ~30s on first scan)...");
+    }, 6500);
+
+    timerRef.current.push(t1, t2, t3, t4);
 
     try {
       const { data, error } = await uploadAnalysis(file);
@@ -345,12 +350,20 @@ export default function ScanPage() {
 
   const handleSelectDemoSample = async (samplePath: string, fileName: string) => {
     try {
+      setUploadError(null);
       const response = await fetch(samplePath);
+      if (!response.ok) {
+        throw new Error(`Sample image could not be loaded (HTTP ${response.status}).`);
+      }
       const blob = await response.blob();
-      const file = new File([blob], fileName, { type: "image/jpeg" });
+      const mimeType = blob.type && blob.type.startsWith("image/") ? blob.type : "image/jpeg";
+      const file = new File([blob], fileName, { type: mimeType });
       void handleFileSelected(file);
-    } catch (err) {
-      console.error("Failed to load demo sample", err);
+    } catch (err: unknown) {
+      clearAllTimers();
+      setIsProcessing(true);
+      setIsCompleted(false);
+      setUploadError(err instanceof Error ? err.message : "Failed to load the selected sample packaging image.");
     }
   };
 

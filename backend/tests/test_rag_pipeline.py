@@ -221,3 +221,15 @@ def test_online_rag_dimension_mismatch_and_partial_error_fallback(monkeypatch: p
         for c, prev in zip(clinical_vector_store.chunks, saved_online):
             c.online_embedding = prev
 
+
+def test_expanded_indian_monograph_rag_retrieval():
+    """Verify expanded baseline corpus retrieves Telmisartan pregnancy & Clopidogrel CYP2C19 risks."""
+    rag_service = ClinicalRAGService()
+    res_telma = rag_service.query_rag(RAGQueryRequest(query="Telmisartan pregnancy fetal risk", top_k=2))
+    assert len(res_telma.retrieved_chunks) > 0
+    assert any("Telmisartan" in c.medicine_name for c in res_telma.retrieved_chunks)
+
+    res_clop = rag_service.query_rag(RAGQueryRequest(query="Clopidogrel CYP2C19 Omeprazole", top_k=2))
+    assert len(res_clop.retrieved_chunks) > 0
+    assert any("Clopidogrel" in c.medicine_name for c in res_clop.retrieved_chunks)
+

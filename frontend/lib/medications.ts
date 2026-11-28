@@ -77,6 +77,26 @@ const KEYWORD_SALT_MAP: Record<string, string[]> = {
   "clavam": ["amoxicillin", "clavulanic-acid"],
   "amoxicillin": ["amoxicillin"],
   "clavulan": ["clavulanic-acid"],
+  "montair": ["montelukast"],
+  "montek": ["montelukast", "levocetirizine"],
+  "montelukast": ["montelukast"],
+  "levocetirizine": ["levocetirizine"],
+  "cetirizine": ["cetirizine"],
+  "benadryl": ["diphenhydramine", "ammonium-chloride", "sodium-citrate"],
+  "diphenhydramine": ["diphenhydramine"],
+  "sinarest": ["paracetamol", "phenylephrine", "chlorpheniramine"],
+  "ascoril": ["dextromethorphan", "phenylephrine", "chlorpheniramine"],
+  "betaloc": ["metoprolol"],
+  "metoprolol": ["metoprolol"],
+  "thyronorm": ["levothyroxine"],
+  "levothyroxine": ["levothyroxine"],
+  "allegra": ["fexofenadine"],
+  "fexofenadine": ["fexofenadine"],
+  "meftal": ["mefenamic-acid", "dicyclomine"],
+  "mefenamic": ["mefenamic-acid"],
+  "oflox": ["ofloxacin", "ornidazole"],
+  "ofloxacin": ["ofloxacin"],
+  "ornidazole": ["ornidazole"],
 };
 
 /** Resolves a user-entered medication label or salt into canonical salt slugs. */
@@ -151,4 +171,68 @@ export function findDuplicateActiveSalts(
     }
   }
   return duplicates;
+}
+
+const ALLERGY_CLASS_SYNONYMS: { trigger: string[]; targets: string[]; label: string }[] = [
+  {
+    trigger: ["penicillin", "beta-lactam", "beta lactam"],
+    targets: ["amoxicillin", "ampicillin", "penicillin", "clavulan", "piperacillin"],
+    label: "Penicillin / Beta-Lactam class",
+  },
+  {
+    trigger: ["nsaid", "anti-inflammatory", "painkiller"],
+    targets: ["ibuprofen", "diclofenac", "aceclofenac", "aspirin", "acetylsalicylic", "naproxen", "mefenamic", "ketorolac"],
+    label: "NSAID class",
+  },
+  {
+    trigger: ["aspirin", "salicylate"],
+    targets: ["aspirin", "acetylsalicylic", "salicyl"],
+    label: "Salicylate / Aspirin class",
+  },
+  {
+    trigger: ["paracetamol", "acetaminophen"],
+    targets: ["paracetamol", "acetaminophen"],
+    label: "Paracetamol / Acetaminophen",
+  },
+  {
+    trigger: ["ppi", "proton pump"],
+    targets: ["omeprazole", "pantoprazole", "rabeprazole", "esomeprazole", "lansoprazole"],
+    label: "Proton Pump Inhibitor (PPI) class",
+  },
+  {
+    trigger: ["macrolide"],
+    targets: ["azithromycin", "erythromycin", "clarithromycin"],
+    label: "Macrolide antibiotic class",
+  },
+  {
+    trigger: ["fluoroquinolone", "quinolone"],
+    targets: ["ciprofloxacin", "ofloxacin", "levofloxacin", "moxifloxacin"],
+    label: "Fluoroquinolone antibiotic class",
+  },
+  {
+    trigger: ["sulfa", "sulfonamide"],
+    targets: ["sulfa", "sulfamethoxazole", "sulfasalazine"],
+    label: "Sulfonamide class",
+  },
+];
+
+/** Checks direct substring and pharmacological drug-class cross-reactivity between an ingredient and a user allergy. */
+export function findAllergyConflict(ingredientName: string, userAllergy: string): string | null {
+  const ing = ingredientName.toLowerCase().trim();
+  const al = userAllergy.toLowerCase().trim();
+  if (!ing || !al) return null;
+
+  if (ing.includes(al) || al.includes(ing)) {
+    return `${ingredientName} (direct match)`;
+  }
+
+  for (const group of ALLERGY_CLASS_SYNONYMS) {
+    const allergyMatchesGroup = group.trigger.some((t) => al.includes(t));
+    const ingredientMatchesGroup = group.targets.some((t) => ing.includes(t));
+    if (allergyMatchesGroup && ingredientMatchesGroup) {
+      return `${ingredientName} (${group.label})`;
+    }
+  }
+
+  return null;
 }

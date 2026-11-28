@@ -24,6 +24,25 @@ interface SourceRef {
   snippet?: string;
 }
 
+type ConsultantMode = "auto" | "tools" | "rag" | "stream";
+
+function detectAutoPipeline(query: string): "tools" | "rag" | "stream" {
+  const qLower = query.toLowerCase();
+  const isDietaryTiming = /\bwith\s+(?:a\s+)?(?:food|milk|water|meals?|breakfast|lunch|dinner|tea|coffee|juice|empty stomach)\b/.test(qLower);
+
+  const hasExplicitToolCue =
+    /\b(?:interact\w*|combin\w*|together|concurrent\w*|alongside|allergy|allergies|boxed\s+warning|duplicate)\b/.test(qLower) ||
+    (!isDietaryTiming && /\b(?:take|mix|use)\b[\s\S]*\bwith\b/.test(qLower));
+
+  if (hasExplicitToolCue) return "tools";
+
+  if (/\b(?:mechanism|pharmacopeia|toxicity|pregnancy|monograph|overdose|antidote|contraindicat\w*)\b/.test(qLower)) {
+    return "rag";
+  }
+
+  return "stream";
+}
+
 export default function AIStreamingConsultant({
   productName,
   activeIngredients,
@@ -31,6 +50,7 @@ export default function AIStreamingConsultant({
   userAllergies = [],
   userConditions = [],
 }: AIStreamingConsultantProps) {
+  const [mode, setMode] = useState<ConsultantMode>("auto");
   const [question, setQuestion] = useState("");
   const [answerText, setAnswerText] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
@@ -75,22 +95,9 @@ export default function AIStreamingConsultant({
       // Ignore storage restrictions
     }
 
-    const qLower = activeQuery.toLowerCase();
-    const needsToolCheck =
-      qLower.includes("interact") ||
-      qLower.includes("combine") ||
-      qLower.includes("together") ||
-      qLower.includes("with ") ||
-      qLower.includes("allergy") ||
-      qLower.includes("boxed warning");
+    const targetPipeline = mode === "auto" ? detectAutoPipeline(activeQuery) : mode;
 
-    const needsMonographCitation =
-      qLower.includes("mechanism") ||
-      qLower.includes("pharmacopeia") ||
-      qLower.includes("toxicity") ||
-      qLower.includes("pregnancy");
-
-    if (needsToolCheck) {
+    if (targetPipeline === "tools") {
       setIsLoading(true);
       setAnswerText("");
       try {
@@ -122,7 +129,7 @@ export default function AIStreamingConsultant({
       return;
     }
 
-    if (needsMonographCitation) {
+    if (targetPipeline === "rag") {
       setIsLoading(true);
       setAnswerText("");
       try {
@@ -209,32 +216,77 @@ export default function AIStreamingConsultant({
       }}
       className="print-hide"
     >
-      <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "16px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          <div
+            style={{
+              width: "38px",
+              height: "38px",
+              borderRadius: "10px",
+              backgroundColor: "var(--blue-dim)",
+              border: "1px solid var(--blue-border)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "var(--blue)",
+              flexShrink: 0,
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+          </div>
+          <div>
+            <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
+              Ask About This Medicine
+            </h2>
+            <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0 }}>
+              Get plain-language answers grounded in verified monographs and your saved health profile.
+            </p>
+          </div>
+        </div>
+
         <div
+          role="group"
+          aria-label="Answer lookup mode"
           style={{
-            width: "38px",
-            height: "38px",
+            display: "inline-flex",
+            gap: "4px",
+            backgroundColor: "var(--surface-alt)",
+            padding: "4px",
             borderRadius: "10px",
-            backgroundColor: "var(--blue-dim)",
-            border: "1px solid var(--blue-border)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: "var(--blue)",
-            flexShrink: 0,
+            border: "1px solid var(--border)",
+            flexWrap: "wrap",
           }}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          </svg>
-        </div>
-        <div>
-          <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
-            Ask About This Medicine
-          </h2>
-          <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0 }}>
-            Get plain-language answers grounded in verified monographs and your saved health profile.
-          </p>
+          {(
+            [
+              { id: "auto", label: "Smart Auto" },
+              { id: "stream", label: "Quick Chat" },
+              { id: "tools", label: "Interactions" },
+              { id: "rag", label: "Monographs" },
+            ] as { id: ConsultantMode; label: string }[]
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={mode === opt.id}
+              onClick={() => setMode(opt.id)}
+              style={{
+                padding: "4px 10px",
+                borderRadius: "7px",
+                border: "none",
+                fontSize: "11.5px",
+                fontWeight: 600,
+                cursor: "pointer",
+                backgroundColor: mode === opt.id ? "var(--card-bg)" : "transparent",
+                color: mode === opt.id ? "var(--blue)" : "var(--text-secondary)",
+                boxShadow: mode === opt.id ? "var(--shadow-sm)" : "none",
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
       </div>
 

@@ -408,4 +408,43 @@ async def test_delete_unassigned_public_analysis_forbidden(client: TestClient, d
     assert anon_del.status_code == 403
 
 
+def test_public_cert_verification_runs_without_firebase_admin(monkeypatch):
+    """Verifies standalone Google public-cert verification works in production without firebase_admin."""
+    import base64
+    import json
+    from types import SimpleNamespace
+    import app.core.auth as auth_mod
+
+    header = base64.urlsafe_b64encode(json.dumps({"alg": "RS256"}).encode()).decode().rstrip("=")
+    payload = base64.urlsafe_b64encode(json.dumps({"sub": "victim-uid"}).encode()).decode().rstrip("=")
+    sample_jwt = f"{header}.{payload}.sig"
+
+    monkeypatch.setattr(auth_mod, "HAS_FIREBASE", False)
+    monkeypatch.setattr(auth_mod, "HAS_GOOGLE_AUTH", True)
+    monkeypatch.setattr(auth_mod.settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(auth_mod.settings, "FIREBASE_PROJECT_ID", "medlens-8e318")
+
+    # 1. Valid cryptographic verification returns UID and reuses cached request session
+    monkeypatch.setattr(
+        auth_mod,
+        "google_id_token",
+        SimpleNamespace(verify_firebase_token=lambda tok, req, audience: {"sub": "verified-prod-uid"}),
+    )
+    assert get_current_session(authorization=f"Bearer {sample_jwt}") == "verified-prod-uid"
+    assert auth_mod._get_google_auth_request() is auth_mod._get_google_auth_request()
+
+    # 2. Failed public-cert verification in production rejects with 401 (never decodes unsigned payload)
+    def _reject_jwt(tok, req, audience):
+        raise ValueError("Invalid signature")
+
+    monkeypatch.setattr(
+        auth_mod,
+        "google_id_token",
+        SimpleNamespace(verify_firebase_token=_reject_jwt),
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        get_current_session(authorization=f"Bearer {sample_jwt}")
+    assert exc_info.value.status_code == 401
+
+
 

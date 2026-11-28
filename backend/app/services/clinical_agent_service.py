@@ -206,6 +206,14 @@ class ClinicalAgentService:
 
         # 1. Detect Interaction / Combination Question (e.g. "Can I take Dolo with Combiflam?")
         interaction_pattern = re.search(r"(?:take|combine|use|mix)\s+([a-zA-Z0-9\s\-]+?)\s+(?:with|and)\s+([a-zA-Z0-9\s\-]+?)(?:\?|$|\.|\,)", query_text, re.IGNORECASE)
+        dietary_companions = {"food", "milk", "water", "meal", "meals", "breakfast", "lunch", "dinner", "empty stomach", "tea", "coffee", "juice"}
+        is_dietary_query = False
+        if interaction_pattern:
+            rhs = interaction_pattern.group(2).lower().strip()
+            rhs_tokens = set(re.findall(r"[a-z]+", rhs))
+            if rhs_tokens and rhs_tokens.issubset(dietary_companions | {"a", "an", "the", "or", "some"}):
+                interaction_pattern = None
+                is_dietary_query = True
         
         # Candidate drugs extracted
         drug_candidates = []
@@ -219,7 +227,12 @@ class ClinicalAgentService:
             drug_candidates.insert(0, request.current_product)
 
         # CASE A: Two medicines identified -> Call check_drug_interaction
-        if len(drug_candidates) >= 2 or interaction_pattern or ("with" in lower and len(drug_candidates) >= 1):
+        has_pair_clue = (
+            len(drug_candidates) >= 2
+            or interaction_pattern is not None
+            or ("with" in lower and not is_dietary_query and not any(d in lower for d in dietary_companions) and len(drug_candidates) >= 1)
+        )
+        if has_pair_clue:
             drug_a = drug_candidates[0] if len(drug_candidates) > 0 else (interaction_pattern.group(1).strip() if interaction_pattern else "Medicine A")
             drug_b = drug_candidates[1] if len(drug_candidates) > 1 else (interaction_pattern.group(2).strip() if interaction_pattern else "Medicine B")
 

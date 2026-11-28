@@ -71,6 +71,7 @@ export default function ProfilePage() {
           if (cloudProfile) {
             if (Array.isArray(cloudProfile.allergies)) setAllergies(cloudProfile.allergies);
             if (Array.isArray(cloudProfile.conditions)) setConditions(cloudProfile.conditions);
+            if (Array.isArray(cloudProfile.medications)) setMedications(cloudProfile.medications);
           }
         });
       }
@@ -200,7 +201,7 @@ export default function ProfilePage() {
       localStorage.setItem("medlens_user_email", email);
 
       if (user?.uid) {
-        await saveProfileToFirestore(user.uid, { allergies, conditions });
+        await saveProfileToFirestore(user.uid, { allergies, conditions, medications });
       }
 
       setHasUnsavedChanges(false);

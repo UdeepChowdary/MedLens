@@ -37,13 +37,6 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      handleClick();
-    }
-  };
-
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       onFileSelected(e.target.files[0]);
@@ -65,11 +58,9 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
   }
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label="Upload medicine packaging image by clicking, pressing Enter, or dragging and dropping"
-      className="relative w-full max-w-2xl mx-auto rounded-2xl border-2 border-dashed flex flex-col items-center justify-center cursor-pointer"
+    <section
+      aria-label="Upload or capture medicine packaging photo"
+      className="relative w-full max-w-2xl mx-auto rounded-2xl border-2 border-dashed flex flex-col items-center justify-center"
       style={{
         minHeight: "320px",
         backgroundColor: isDragging ? "var(--blue-dim)" : "var(--card-bg)",
@@ -81,8 +72,6 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      onClick={handleClick}
-      onKeyDown={handleKeyDown}
     >
       <input
         type="file"
@@ -115,20 +104,14 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
       <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", justifyContent: "center" }}>
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            handleClick();
-          }}
+          onClick={handleClick}
           className="btn-primary"
         >
           Select Image
         </button>
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setShowCamera(true);
-          }}
+          onClick={() => setShowCamera(true)}
           className="btn-secondary"
         >
           Use Camera
@@ -138,6 +121,6 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
       <p style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "24px" }}>
         Supports JPG, PNG, or WebP up to 15 MB
       </p>
-    </div>
+    </section>
   );
 }

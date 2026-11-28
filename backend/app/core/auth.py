@@ -17,13 +17,24 @@ logger = logging.getLogger(__name__)
 # Strict regex pattern for session tokens to prevent header injection or SQL tampering
 SESSION_TOKEN_PATTERN = re.compile(r"^[a-zA-Z0-9_\-\.]{8,128}$")
 
-# Attempt optional firebase_admin import
+# Optional Google OAuth2 public-cert Firebase JWT verifier (zero-ADC / lightweight Render path)
 try:
-    import firebase_admin
-    from firebase_admin import auth as firebase_auth
+    import requests as _requests
     from google.auth.exceptions import DefaultCredentialsError
     from google.auth.transport import requests as google_auth_requests
     from google.oauth2 import id_token as google_id_token
+    HAS_GOOGLE_AUTH = True
+except ImportError:
+    HAS_GOOGLE_AUTH = False
+    _requests = None  # type: ignore[assignment]
+    DefaultCredentialsError = None  # type: ignore[assignment,misc]
+    google_auth_requests = None  # type: ignore[assignment]
+    google_id_token = None  # type: ignore[assignment]
+
+# Optional firebase_admin SDK (when full service-account ADC is configured)
+try:
+    import firebase_admin
+    from firebase_admin import auth as firebase_auth
     HAS_FIREBASE = True
     if not firebase_admin._apps and hasattr(settings, "FIREBASE_PROJECT_ID") and settings.FIREBASE_PROJECT_ID:
         try:
@@ -32,9 +43,34 @@ try:
             logger.debug(f"Firebase Admin auto-init notice: {e}")
 except ImportError:
     HAS_FIREBASE = False
-    DefaultCredentialsError = None  # type: ignore[assignment,misc]
-    google_auth_requests = None  # type: ignore[assignment]
-    google_id_token = None  # type: ignore[assignment]
+
+_GOOGLE_AUTH_REQUEST: Any = None
+
+
+def _get_google_auth_request() -> Any:
+    """Returns a cached google.auth.transport.requests.Request backed by a pooled Session."""
+    global _GOOGLE_AUTH_REQUEST
+    if _GOOGLE_AUTH_REQUEST is None and google_auth_requests is not None:
+        session = _requests.Session() if _requests is not None else None
+        _GOOGLE_AUTH_REQUEST = google_auth_requests.Request(session=session)
+    return _GOOGLE_AUTH_REQUEST
+
+
+def _verify_with_google_public_certs(token: str) -> Optional[str]:
+    """Cryptographically verifies a Firebase JWT signature using Google's public X.509 certs."""
+    if not HAS_GOOGLE_AUTH or google_id_token is None or not settings.FIREBASE_PROJECT_ID:
+        return None
+    req = _get_google_auth_request()
+    if req is None:
+        return None
+    decoded = google_id_token.verify_firebase_token(
+        token,
+        req,
+        audience=settings.FIREBASE_PROJECT_ID,
+    )
+    if decoded:
+        return decoded.get("user_id") or decoded.get("sub") or decoded.get("uid")
+    return None
 
 
 def _is_jwt_format(token: str) -> bool:
@@ -59,27 +95,19 @@ def _extract_firebase_uid(token: str) -> Optional[str]:
     if len(parts) != 3:
         return None
 
-    # 1. Try cryptographic verification if firebase-admin has an initialized app
+    # 1. Try cryptographic verification via firebase-admin when initialized
     if HAS_FIREBASE and firebase_admin._apps:
         try:
             decoded = firebase_auth.verify_id_token(token)
             return decoded.get("uid") or decoded.get("sub")
         except Exception as exc:
-            # When running without local GCP Application Default Credentials, verify the
-            # Firebase JWT signature cryptographically using Google's public X.509 certs.
             is_missing_adc = (
                 DefaultCredentialsError is not None and isinstance(exc, DefaultCredentialsError)
             ) or "default credentials were not found" in str(exc).lower()
 
-            if is_missing_adc and google_id_token is not None and google_auth_requests is not None and settings.FIREBASE_PROJECT_ID:
+            if is_missing_adc and HAS_GOOGLE_AUTH and settings.FIREBASE_PROJECT_ID:
                 try:
-                    decoded = google_id_token.verify_firebase_token(
-                        token,
-                        google_auth_requests.Request(),
-                        audience=settings.FIREBASE_PROJECT_ID,
-                    )
-                    if decoded:
-                        return decoded.get("user_id") or decoded.get("sub") or decoded.get("uid")
+                    return _verify_with_google_public_certs(token)
                 except Exception as pub_exc:
                     logger.warning(f"Firebase public-cert token verification failed: {pub_exc}")
                     return None
@@ -88,12 +116,22 @@ def _extract_firebase_uid(token: str) -> Optional[str]:
             # Never fall through to unsigned decoding when Firebase verification fails
             return None
 
-    # 2. Never trust unverified JWT payloads in production
+    # 2. Standalone cryptographic verification via Google public certs (works even without firebase-admin)
+    if HAS_GOOGLE_AUTH and google_id_token is not None and settings.FIREBASE_PROJECT_ID:
+        try:
+            return _verify_with_google_public_certs(token)
+        except Exception as pub_exc:
+            # In production reject immediately; in local/test dev allow unsigned test tokens only if below allows
+            logger.warning(f"Firebase public-cert verification failed: {pub_exc}")
+            if getattr(settings, "ENVIRONMENT", "development").lower() == "production":
+                return None
+
+    # 3. Never trust unverified JWT payloads in production
     if getattr(settings, "ENVIRONMENT", "development").lower() == "production":
         logger.warning("Rejecting unverified JWT token in production environment")
         return None
 
-    # 3. Development/test fallback: decode unsigned test JWTs only when Firebase verification is inactive
+    # 4. Development/test fallback: decode unsigned test JWTs only in non-production mode
     try:
         payload_b64 = parts[1] + "=" * (-len(parts[1]) % 4)
         payload = json.loads(base64.urlsafe_b64decode(payload_b64).decode("utf-8"))

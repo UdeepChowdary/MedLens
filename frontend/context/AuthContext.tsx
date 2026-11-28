@@ -140,6 +140,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("medlens_local_user");
     localStorage.removeItem("medlens_auth_token");
     localStorage.removeItem("medlens_session_id");
+    localStorage.removeItem("medlens_user_allergies");
+    localStorage.removeItem("medlens_user_conditions");
+    localStorage.removeItem("medlens_user_medications");
+    localStorage.removeItem("medlens_user_name");
+    localStorage.removeItem("medlens_user_email");
     clearStoredGeminiApiKey();
   };
 
