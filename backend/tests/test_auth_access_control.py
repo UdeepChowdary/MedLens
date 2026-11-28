@@ -1,12 +1,16 @@
 """Tests for User Identity, Session Authentication, and Access Control (ML-046)."""
 
+import base64
 import io
+import json
+from types import SimpleNamespace
 from PIL import Image
 import pytest
 from fastapi.testclient import TestClient
 from fastapi import HTTPException
 
-from app.core.auth import get_current_session, verify_analysis_ownership
+from app.core import auth as auth_module
+from app.core.auth import _extract_firebase_uid, get_current_session, verify_analysis_ownership
 from app.models.analysis import Analysis
 
 
@@ -174,4 +178,234 @@ def test_malformed_session_header_endpoint_rejection(client: TestClient):
     )
     assert res.status_code == 401
     assert "Invalid session credential format" in res.json()["detail"]
+
+
+def _make_unsigned_jwt(payload: dict) -> str:
+    """Helper to build a 3-part unsigned JWT for security regression tests."""
+    def _b64(obj: dict) -> str:
+        raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+        return base64.urlsafe_b64encode(raw).decode("utf-8").rstrip("=")
+
+    header = {"alg": "RS256", "typ": "JWT"}
+    return f"{_b64(header)}.{_b64(payload)}.forgedsignaturevalue"
+
+
+def test_forged_jwt_rejected_when_firebase_verify_fails(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """Forged 3-part JWTs must be rejected with 401 when Firebase verify_id_token fails (never base64-decoded)."""
+    forged_short = _make_unsigned_jwt({"sub": "victim-uid-short"})
+    forged_long = _make_unsigned_jwt({"sub": "victim-uid-long", "padding": "a" * 120})
+
+    def _raise_invalid(_token: str):
+        raise ValueError("Invalid token signature")
+
+    monkeypatch.setattr(auth_module, "HAS_FIREBASE", True)
+    monkeypatch.setattr(auth_module, "firebase_admin", SimpleNamespace(_apps=[object()]), raising=False)
+    monkeypatch.setattr(auth_module, "firebase_auth", SimpleNamespace(verify_id_token=_raise_invalid), raising=False)
+
+    for forged in (forged_short, forged_long):
+        assert _extract_firebase_uid(forged) is None
+        with pytest.raises(HTTPException) as exc_info:
+            get_current_session(authorization=f"Bearer {forged}")
+        assert exc_info.value.status_code == 401
+
+        res = client.get(
+            "/api/v1/analyses",
+            headers={"Authorization": f"Bearer {forged}"},
+        )
+        assert res.status_code == 401
+
+
+def test_unverified_jwt_rejected_in_production(monkeypatch: pytest.MonkeyPatch):
+    """In production, unsigned 3-part JWTs must never be trusted even if Firebase Admin is inactive."""
+    forged_jwt = _make_unsigned_jwt({"sub": "prod-forged-uid"})
+    monkeypatch.setattr(auth_module, "HAS_FIREBASE", False)
+    monkeypatch.setattr(auth_module.settings, "ENVIRONMENT", "production")
+
+    assert _extract_firebase_uid(forged_jwt) is None
+    with pytest.raises(HTTPException) as exc_info:
+        get_current_session(authorization=f"Bearer {forged_jwt}")
+    assert exc_info.value.status_code == 401
+
+    # Non-production fallback still works when Firebase verification is inactive
+    monkeypatch.setattr(auth_module.settings, "ENVIRONMENT", "development")
+    assert _extract_firebase_uid(forged_jwt) == "prod-forged-uid"
+    assert get_current_session(authorization=f"Bearer {forged_jwt}") == "prod-forged-uid"
+
+
+def test_default_session_does_not_leak_private_scans(client: TestClient):
+    """Anonymous default-session callers must never see other sessions' scans in GET /api/v1/analyses."""
+    sess_a = "session-private-leak-check-a"
+    image_bytes = create_test_image_bytes()
+
+    res_a = client.post(
+        "/api/v1/analyses",
+        files={"file": ("private_a.png", image_bytes, "image/png")},
+        headers={"X-Session-ID": sess_a},
+    )
+    assert res_a.status_code == 202
+    id_a = res_a.json()["analysis_id"]
+
+    # Create a default-session scan as well to verify default-session sees its own, not User A's
+    res_def = client.post(
+        "/api/v1/analyses",
+        files={"file": ("anon_def.png", image_bytes, "image/png")},
+    )
+    assert res_def.status_code == 202
+    id_def = res_def.json()["analysis_id"]
+
+    anon_list = client.get("/api/v1/analyses").json()
+    anon_ids = {item["analysis_id"] for item in anon_list}
+    assert id_def in anon_ids
+    assert id_a not in anon_ids, "default-session must NOT see User A's private scan"
+
+
+def test_personalize_cross_session_forbidden(client: TestClient):
+    """POST /api/v1/personalize must return 403 when targeting another session's analysis_id."""
+    sess_owner = "session-pers-owner-111"
+    sess_intruder = "session-pers-intruder-222"
+    image_bytes = create_test_image_bytes()
+
+    create_res = client.post(
+        "/api/v1/analyses",
+        files={"file": ("pers_owner.png", image_bytes, "image/png")},
+        headers={"X-Session-ID": sess_owner},
+    )
+    assert create_res.status_code == 202
+    scan_id = create_res.json()["analysis_id"]
+
+    payload = {
+        "analysis_id": scan_id,
+        "allergies": ["Penicillin"],
+        "conditions": [],
+    }
+
+    intruder_res = client.post(
+        "/api/v1/personalize",
+        json=payload,
+        headers={"X-Session-ID": sess_intruder},
+    )
+    assert intruder_res.status_code == 403
+
+    anon_res = client.post("/api/v1/personalize", json=payload)
+    assert anon_res.status_code == 403
+
+    owner_res = client.post(
+        "/api/v1/personalize",
+        json=payload,
+        headers={"X-Session-ID": sess_owner},
+    )
+    assert owner_res.status_code == 200
+
+
+def test_feedback_cross_session_isolation(client: TestClient):
+    """Feedback documents must be isolated per session across list, get, update, and delete."""
+    sess_owner = "session-fb-owner-111"
+    sess_intruder = "session-fb-intruder-222"
+
+    create_res = client.post(
+        "/api/v1/feedback",
+        json={
+            "medicine_name": "Metformin 500mg",
+            "rating": 5,
+            "comment": "Private session feedback entry.",
+            "category": "accuracy",
+        },
+        headers={"X-Session-ID": sess_owner},
+    )
+    assert create_res.status_code == 201
+    feedback_id = create_res.json()["id"]
+
+    # Intruder and default-session must not see owner's feedback in list
+    intruder_list = client.get("/api/v1/feedback", headers={"X-Session-ID": sess_intruder}).json()
+    assert all(item["id"] != feedback_id for item in intruder_list)
+
+    anon_list = client.get("/api/v1/feedback").json()
+    assert all(item["id"] != feedback_id for item in anon_list)
+
+    # Intruder cannot read, update, or delete owner's feedback
+    assert client.get(f"/api/v1/feedback/{feedback_id}", headers={"X-Session-ID": sess_intruder}).status_code == 403
+    assert client.put(
+        f"/api/v1/feedback/{feedback_id}",
+        json={"rating": 1},
+        headers={"X-Session-ID": sess_intruder},
+    ).status_code == 403
+    assert client.delete(f"/api/v1/feedback/{feedback_id}", headers={"X-Session-ID": sess_intruder}).status_code == 403
+
+    # Owner can read, update, and delete their own feedback
+    assert client.get(f"/api/v1/feedback/{feedback_id}", headers={"X-Session-ID": sess_owner}).status_code == 200
+    assert client.put(
+        f"/api/v1/feedback/{feedback_id}",
+        json={"rating": 4},
+        headers={"X-Session-ID": sess_owner},
+    ).status_code == 200
+    assert client.delete(f"/api/v1/feedback/{feedback_id}", headers={"X-Session-ID": sess_owner}).status_code == 204
+
+
+def test_delete_analysis_ownership_and_lifecycle(client: TestClient):
+    """Verifies owner can delete a scan (204 -> 404), cross-session delete returns 403, and missing returns 404."""
+    sess_owner = "session-del-owner-111"
+    sess_intruder = "session-del-intruder-222"
+    image_bytes = create_test_image_bytes()
+
+    create_res = client.post(
+        "/api/v1/analyses",
+        files={"file": ("delete_me.png", image_bytes, "image/png")},
+        headers={"X-Session-ID": sess_owner},
+    )
+    assert create_res.status_code == 202
+    scan_id = create_res.json()["analysis_id"]
+
+    # Cross-session caller receives 403 and scan remains accessible to owner
+    intruder_del = client.delete(
+        f"/api/v1/analyses/{scan_id}",
+        headers={"X-Session-ID": sess_intruder},
+    )
+    assert intruder_del.status_code == 403
+    assert client.get(f"/api/v1/analyses/{scan_id}", headers={"X-Session-ID": sess_owner}).status_code == 200
+
+    # Missing ID returns 404 ERR_ANALYSIS_NOT_FOUND
+    missing_del = client.delete(
+        "/api/v1/analyses/non-existent-delete-id-999",
+        headers={"X-Session-ID": sess_owner},
+    )
+    assert missing_del.status_code == 404
+    assert missing_del.json()["error_code"] == "ERR_ANALYSIS_NOT_FOUND"
+
+    # Owner deletes scan -> 204, subsequent GET returns 404
+    owner_del = client.delete(
+        f"/api/v1/analyses/{scan_id}",
+        headers={"X-Session-ID": sess_owner},
+    )
+    assert owner_del.status_code == 204
+    assert client.get(f"/api/v1/analyses/{scan_id}", headers={"X-Session-ID": sess_owner}).status_code == 404
+    owner_list = client.get("/api/v1/analyses", headers={"X-Session-ID": sess_owner}).json()
+    assert all(item["analysis_id"] != scan_id for item in owner_list)
+
+
+@pytest.mark.asyncio
+async def test_delete_unassigned_public_analysis_forbidden(client: TestClient, db_session):
+    """Unassigned/public scans (session_id=None) must never be deleted by callers (403)."""
+    import uuid
+    public_id = str(uuid.uuid4())
+    db_session.add(
+        Analysis(
+            id=public_id,
+            session_id=None,
+            status="verified",
+            image_sha256="0" * 64,
+        )
+    )
+    await db_session.commit()
+
+    del_res = client.delete(
+        f"/api/v1/analyses/{public_id}",
+        headers={"X-Session-ID": "session-any-caller-123"},
+    )
+    assert del_res.status_code == 403
+
+    # Also verify anonymous default-session caller cannot delete unassigned public scan
+    anon_del = client.delete(f"/api/v1/analyses/{public_id}")
+    assert anon_del.status_code == 403
+
+
 

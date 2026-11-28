@@ -6,9 +6,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.main import app as fastapi_app
+from app.core.rate_limit import rate_limiter
 from app.database.session import engine, async_session_factory, Base
 from app import models
 from app.database.seed import seed_database
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiter():
+    """Ensures in-memory rate-limit buckets do not leak across test functions."""
+    rate_limiter.reset()
+    yield
+    rate_limiter.reset()
 
 
 @pytest.fixture(scope="session", autouse=True)

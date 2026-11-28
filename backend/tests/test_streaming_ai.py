@@ -8,10 +8,12 @@ Verifies:
 """
 
 import json
+from types import SimpleNamespace
 import pytest
 from httpx import AsyncClient, ASGITransport
 from app.main import app
 from app.schemas.personalization import ChatStreamRequest
+from app.services import personalization_service as ps_module
 from app.services.personalization_service import PersonalizationService
 
 
@@ -68,3 +70,49 @@ async def test_stream_chat_api_endpoint():
 
         first_data = json.loads(valid_events[0][len("data: "):])
         assert "chunk" in first_data
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_non_blocking_async_and_sync_clients(monkeypatch: pytest.MonkeyPatch):
+    """Verify stream_chat_response supports both client.aio and thread-offloaded sync streams."""
+    service = PersonalizationService()
+    req = ChatStreamRequest(
+        product_name="Dolo 650",
+        active_ingredients=["Paracetamol"],
+        dosages=["650 mg"],
+        user_question="Is it safe with food?",
+        gemini_api_key="AIzaSyFakeStreamKey1234567890",
+    )
+
+    # 1. Async client.aio coroutine returning async iterator (matches real google.genai)
+    class FakeAioModels:
+        async def generate_content_stream(self, **_kwargs):
+            async def _gen():
+                yield SimpleNamespace(text="Take ")
+                yield SimpleNamespace(text="with water.")
+            return _gen()
+
+    class FakeAioClient:
+        def __init__(self, api_key: str):
+            self.aio = SimpleNamespace(models=FakeAioModels())
+            self.models = SimpleNamespace()
+
+    monkeypatch.setattr(ps_module.genai, "Client", FakeAioClient)
+    aio_events = [json.loads(ev[len("data: "):-2]) async for ev in service.stream_chat_response(req)]
+    assert "".join(e["chunk"] for e in aio_events) == "Take with water."
+    assert aio_events[-1]["done"] is True
+
+    # 2. Sync-only client.models fallback offloaded safely via asyncio.to_thread
+    class FakeSyncModels:
+        def generate_content_stream(self, **_kwargs):
+            yield SimpleNamespace(text="Thread ")
+            yield SimpleNamespace(text="safe.")
+
+    class FakeSyncClient:
+        def __init__(self, api_key: str):
+            self.models = FakeSyncModels()
+
+    monkeypatch.setattr(ps_module.genai, "Client", FakeSyncClient)
+    sync_events = [json.loads(ev[len("data: "):-2]) async for ev in service.stream_chat_response(req)]
+    assert "".join(e["chunk"] for e in sync_events) == "Thread safe."
+    assert sync_events[-1]["done"] is True

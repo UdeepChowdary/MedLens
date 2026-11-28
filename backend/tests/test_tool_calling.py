@@ -7,7 +7,9 @@ Verifies:
 4. REST API endpoint /api/v1/personalize/agent/query returning answers and ToolCallTrace records.
 """
 
+from types import SimpleNamespace
 import pytest
+from google import genai
 from httpx import AsyncClient, ASGITransport
 from app.main import app
 from app.database.session import async_session_factory
@@ -74,3 +76,68 @@ async def test_agent_query_api_endpoint():
         assert "tool_calls" in data
         assert len(data["tool_calls"]) > 0
         assert data["tool_calls"][0]["tool_name"] in ["check_drug_interaction", "search_medicine_database"]
+
+
+@pytest.mark.asyncio
+async def test_clinical_agent_non_blocking_gemini_tool_calls(monkeypatch: pytest.MonkeyPatch):
+    """Verify _query_gemini_with_tools executes client.aio and thread-offloaded sync mocks without blocking."""
+    async with async_session_factory() as session:
+        agent = ClinicalAgentService(session)
+        req = AgentQueryRequest(
+            user_query="Tell me about Dolo 650.",
+            gemini_api_key="AIzaSyFakeAgentKey1234567890",
+        )
+
+        # 1. Async client.aio.models.generate_content
+        class FakeAioModels:
+            def __init__(self):
+                self.calls = 0
+
+            async def generate_content(self, **_kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return SimpleNamespace(
+                        function_calls=[
+                            SimpleNamespace(name="search_medicine_database", args={"query": "Dolo 650"})
+                        ],
+                        text=None,
+                    )
+                return SimpleNamespace(function_calls=None, text="Dolo 650 contains Paracetamol 650 mg.")
+
+        class FakeAioClient:
+            def __init__(self, api_key: str):
+                self.aio = SimpleNamespace(models=FakeAioModels())
+                self.models = SimpleNamespace()
+
+        monkeypatch.setattr(genai, "Client", FakeAioClient)
+        res_aio = await agent.query_agent(req)
+        assert res_aio.is_ai_powered is True
+        assert len(res_aio.tool_calls) == 1
+        assert res_aio.tool_calls[0].tool_name == "search_medicine_database"
+        assert "Paracetamol" in res_aio.answer
+
+        # 2. Sync-only client.models.generate_content offloaded via asyncio.to_thread
+        class FakeSyncModels:
+            def __init__(self):
+                self.calls = 0
+
+            def generate_content(self, **_kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return SimpleNamespace(
+                        function_calls=[
+                            SimpleNamespace(name="search_medicine_database", args={"query": "Dolo 650"})
+                        ],
+                        text=None,
+                    )
+                return SimpleNamespace(function_calls=None, text="Verified via thread offload.")
+
+        class FakeSyncClient:
+            def __init__(self, api_key: str):
+                self.models = FakeSyncModels()
+
+        monkeypatch.setattr(genai, "Client", FakeSyncClient)
+        res_sync = await agent.query_agent(req)
+        assert res_sync.is_ai_powered is True
+        assert len(res_sync.tool_calls) == 1
+        assert "thread offload" in res_sync.answer

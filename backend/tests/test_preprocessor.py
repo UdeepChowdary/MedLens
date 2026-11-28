@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from app.services.image_processing.preprocessor import (
+    MAX_IMAGE_PIXELS,
     ImagePreprocessor,
     InvalidImageError,
     PreprocessedImage,
@@ -69,6 +70,39 @@ class TestImageValidation:
         corrupt_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00"
         with pytest.raises(InvalidImageError):
             preprocessor.process(corrupt_png)
+
+    def test_reject_pixel_bomb_before_load(self, preprocessor: ImagePreprocessor, monkeypatch: pytest.MonkeyPatch):
+        """Images exceeding 25MP must be rejected before calling pil_img.load()."""
+        assert MAX_IMAGE_PIXELS == 25_000_000
+        valid_png = create_test_image_bytes(width=10, height=10, format="PNG")
+
+        class BombImage:
+            size = (6000, 5000)  # 30,000,000 pixels > 25,000,000
+            mode = "RGB"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def load(self):
+                raise AssertionError("pil_img.load() must not be called for pixel bombs")
+
+        monkeypatch.setattr(Image, "open", lambda *_args, **_kwargs: BombImage())
+        with pytest.raises(InvalidImageError, match="exceeds maximum allowed limit"):
+            preprocessor.process(valid_png)
+
+    def test_reject_pillow_decompression_bomb_error(self, preprocessor: ImagePreprocessor, monkeypatch: pytest.MonkeyPatch):
+        """Pillow DecompressionBombError must be converted to InvalidImageError."""
+        valid_png = create_test_image_bytes(width=10, height=10, format="PNG")
+
+        def _raise_bomb(*_args, **_kwargs):
+            raise Image.DecompressionBombError("Image size exceeds limit")
+
+        monkeypatch.setattr(Image, "open", _raise_bomb)
+        with pytest.raises(InvalidImageError, match="exceeds maximum safe pixel limit"):
+            preprocessor.process(valid_png)
 
 
 class TestImageQualityAndBlur:

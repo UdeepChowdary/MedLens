@@ -8,10 +8,14 @@ Verifies:
 5. FastAPI endpoint POST /api/v1/personalize/rag/query.
 """
 
+import math
+from types import SimpleNamespace
 import pytest
 from httpx import AsyncClient, ASGITransport
+from google import genai
 from app.main import app
 from app.services.rag.vector_store import (
+    ClinicalVectorStore,
     clinical_vector_store,
     cosine_similarity,
     _compute_offline_embedding,
@@ -61,3 +65,159 @@ async def test_rag_api_endpoint():
         assert len(data["retrieved_chunks"]) > 0
         assert "Pantoprazole" in str(data["retrieved_chunks"])
         assert "[Source" in data["answer"]
+
+
+def _make_768d_vec(primary_idx: int, weight: float = 5.0) -> list[float]:
+    """Builds an unnormalized 768d vector dominated by primary_idx to test L2 normalization + cosine ranking."""
+    vec = [0.01] * 768
+    vec[primary_idx] = weight
+    return vec
+
+
+def test_online_768d_rag_retrieval_with_lazy_cache(monkeypatch: pytest.MonkeyPatch):
+    """Verify 768d online query + lazily cached 768d chunk embeddings return ranked results."""
+    rag_service = ClinicalRAGService()
+    saved_online = [c.online_embedding for c in clinical_vector_store.chunks]
+    for c in clinical_vector_store.chunks:
+        c.online_embedding = None
+
+    embed_calls: list[str] = []
+
+    class FakeModels:
+        def embed_content(self, model: str, contents: str):
+            embed_calls.append(contents)
+            if "Paracetamol" in contents or "liver" in contents:
+                return SimpleNamespace(embedding=SimpleNamespace(values=_make_768d_vec(0, 10.0)))
+            return SimpleNamespace(embedding=SimpleNamespace(values=_make_768d_vec(100, 10.0)))
+
+        def generate_content(self, model: str, contents: str, config=None):
+            return SimpleNamespace(text="Paracetamol hepatotoxicity guidance [Source 1].")
+
+    class FakeClient:
+        def __init__(self, api_key: str):
+            self.models = FakeModels()
+
+    monkeypatch.setattr(genai, "Client", FakeClient)
+
+    try:
+        req = RAGQueryRequest(
+            query="Paracetamol liver toxicity",
+            gemini_api_key="AIzaSyFakeTestKey1234567890",
+            top_k=2,
+        )
+        res = rag_service.query_rag(req)
+        assert len(res.retrieved_chunks) == 2
+        assert "Paracetamol" in res.retrieved_chunks[0].medicine_name
+        assert res.retrieved_chunks[0].similarity_score > 0.5
+        assert res.model_used == "gemini-2.5-flash + text-embedding-004 (RAG)"
+        assert "[Source 1]" in res.answer
+
+        # Verify unit L2 normalization on cached 768d chunk vectors
+        first_online = clinical_vector_store.chunks[0].online_embedding
+        assert first_online is not None and len(first_online) == 768
+        norm = math.sqrt(sum(v * v for v in first_online))
+        assert norm == pytest.approx(1.0, abs=1e-5)
+
+        # Second query should reuse cached chunk embeddings (only 1 embed_content call for the query)
+        calls_before = len(embed_calls)
+        res2 = rag_service.query_rag(req)
+        assert len(res2.retrieved_chunks) == 2
+        assert len(embed_calls) - calls_before == 1
+    finally:
+        for c, prev in zip(clinical_vector_store.chunks, saved_online):
+            c.online_embedding = prev
+
+
+def test_online_rag_dimension_mismatch_and_partial_error_fallback(monkeypatch: pytest.MonkeyPatch):
+    """Verify dimension mismatch or partial online embedding failures fall back to 512d retrieval."""
+    # 1. Direct vector store search dimension isolation check
+    store = ClinicalVectorStore()
+    store.add_chunk(
+        chunk_id="c1",
+        medicine_name="Paracetamol",
+        source_name="IPC",
+        jurisdiction="IN",
+        section="DOSAGE",
+        text="Paracetamol adult dose 500 mg.",
+    )
+    assert store.search([1.0] * 768, top_k=1, threshold=0.05) == []
+
+    # 2. Full-chunk embedding failure after query succeeds in 768d -> falls back to 512d retrieval
+    rag_service = ClinicalRAGService()
+    saved_online = [c.online_embedding for c in clinical_vector_store.chunks]
+    for c in clinical_vector_store.chunks:
+        c.online_embedding = None
+
+    class ChunkFailingModels:
+        def embed_content(self, model: str, contents: str):
+            if contents == "Paracetamol overdose liver toxicity":
+                return SimpleNamespace(embeddings=[SimpleNamespace(values=_make_768d_vec(0, 10.0))])
+            raise RuntimeError("Simulated chunk embedding quota failure")
+
+        def generate_content(self, model: str, contents: str, config=None):
+            return SimpleNamespace(text="Fallback retrieved answer [Source 1].")
+
+    class ChunkFailingClient:
+        def __init__(self, api_key: str):
+            self.models = ChunkFailingModels()
+
+    monkeypatch.setattr(genai, "Client", ChunkFailingClient)
+
+    try:
+        req = RAGQueryRequest(
+            query="Paracetamol overdose liver toxicity",
+            gemini_api_key="AIzaSyFakeTestKey1234567890",
+            top_k=2,
+        )
+        res = rag_service.query_rag(req)
+        assert len(res.retrieved_chunks) > 0
+        assert "Paracetamol" in res.retrieved_chunks[0].medicine_name
+        assert res.model_used == "gemini-2.5-flash + offline-ngram-512d (RAG)"
+
+        # 3. Partial chunk failure where an unrelated chunk DOES match in 768d while Paracetamol chunks failed:
+        # Must still fall back to full 512d corpus so Paracetamol is not silently dropped.
+        for c in clinical_vector_store.chunks:
+            c.online_embedding = None
+
+        class PartialUnrelatedMatchModels:
+            def embed_content(self, model: str, contents: str):
+                if contents == "Paracetamol overdose liver toxicity":
+                    return SimpleNamespace(embeddings=[SimpleNamespace(values=_make_768d_vec(0, 10.0))])
+                if "Metformin" in contents:
+                    return SimpleNamespace(embeddings=[SimpleNamespace(values=_make_768d_vec(0, 10.0))])
+                raise RuntimeError("Simulated partial chunk embedding quota failure")
+
+            def generate_content(self, model: str, contents: str, config=None):
+                return SimpleNamespace(text="Partial fallback retrieved answer [Source 1].")
+
+        class PartialUnrelatedMatchClient:
+            def __init__(self, api_key: str):
+                self.models = PartialUnrelatedMatchModels()
+
+        monkeypatch.setattr(genai, "Client", PartialUnrelatedMatchClient)
+        res_partial = rag_service.query_rag(req)
+        assert len(res_partial.retrieved_chunks) > 0
+        assert "Paracetamol" in res_partial.retrieved_chunks[0].medicine_name
+        assert res_partial.model_used == "gemini-2.5-flash + offline-ngram-512d (RAG)"
+
+        # 4. Query embedding failure (falls back inside embed_text to 512d) must also report offline-ngram-512d
+        class QueryFailingModels:
+            def embed_content(self, model: str, contents: str):
+                raise RuntimeError("Simulated query embed failure")
+
+            def generate_content(self, model: str, contents: str, config=None):
+                return SimpleNamespace(text="Query fallback answer [Source 1].")
+
+        class QueryFailingClient:
+            def __init__(self, api_key: str):
+                self.models = QueryFailingModels()
+
+        monkeypatch.setattr(genai, "Client", QueryFailingClient)
+        res_query_fail = rag_service.query_rag(req)
+        assert len(res_query_fail.retrieved_chunks) > 0
+        assert "Paracetamol" in res_query_fail.retrieved_chunks[0].medicine_name
+        assert res_query_fail.model_used == "gemini-2.5-flash + offline-ngram-512d (RAG)"
+    finally:
+        for c, prev in zip(clinical_vector_store.chunks, saved_online):
+            c.online_embedding = prev
+
