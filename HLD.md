@@ -311,7 +311,7 @@ erDiagram
   * System dependencies provisioned via Dockerfile (`libgl1`, `libglib2.0-0`, `tesseract-ocr`, `tesseract-ocr-eng`).
   * Optimized for 512MB RAM container ceiling: lightweight Tesseract-OCR default (~30MB), image downscaling capped at 1600px with float32 arrays, and post-OCR explicit garbage collection.
   * Public URL: `https://medlens-backend-5iv4.onrender.com`.
-  * Full CORS whitelist configured for `https://med-lens-drab.vercel.app`.
+  * Anchored CORS policy configured from `settings.CORS_ORIGINS` (exact origins plus anchored subdomain patterns such as `https://*.vercel.app` and `https://*.onrender.com`; never bare `*` or `.*`).
 
 ```
   [ End User Mobile / Browser ]
@@ -330,15 +330,18 @@ erDiagram
 
 ## 8. Security, Privacy & Zero-Trust Architecture
 
-1. **Zero Secret Leakage Guarantee:**
-   * No API keys (Google Gemini, Firebase Private Keys, Database Passwords) are committed to Git. All secrets are loaded through `pydantic-settings` via runtime environment variables.
-2. **Ephemeral Image Storage:**
-   * Uploaded packaging photos are processed in memory buffer streams or written to transient disk directories with immediate lifecycle cleanup post-analysis to prevent medical data accumulation.
-3. **CORS & Input Sanitization:**
-   * Strict filetype verification checking magic byte headers (`image/jpeg`, `image/png`, `image/webp`) preventing malicious executable script execution.
-   * Maximum upload payload enforced at $15\text{ MB}$.
-4. **Content Security Policy (CSP) & Transport Security:**
-   * All network transit enforced over TLS 1.3.
+1. **Zero Secret Leakage & Client Key Privacy:**
+   * No API keys (Google Gemini, Firebase Private Keys, Database Passwords) are committed to Git. All backend secrets are loaded through `pydantic-settings` via runtime environment variables, and client-side BYOK Gemini keys are stored exclusively in browser `sessionStorage` (cleared on logout) rather than persistent `localStorage`.
+2. **Authentication, Session Isolation & Non-Blocking AI Execution:**
+   * Strict Firebase ID token verification via `firebase_admin.auth.verify_id_token` with zero unsigned JWT fallback on verification failure or in `production`. Session ownership boundaries isolate `/api/v1/analyses`, `/api/v1/personalize`, and MongoDB `/api/v1/feedback` across callers, while users can delete private scans via `DELETE /api/v1/analyses/{id}`.
+   * All Gemini streaming, tool-calling, personalization, and RAG endpoints execute asynchronously via `client.aio` or `asyncio.to_thread` offloading so the FastAPI event loop never blocks, and RAG retrieval maintains dual-space (512d offline + lazily cached 768d `text-embedding-004`) vectors with automatic 512d full-corpus fallback.
+3. **Ephemeral Image Storage, Decompression-Bomb Guard & Input Sanitization:**
+   * Uploaded packaging photos are processed in memory buffer streams with immediate lifecycle cleanup post-analysis to prevent medical data accumulation.
+   * Strict filetype verification checking magic byte headers (`image/jpeg`, `image/png`, `image/webp`) plus a $25\text{ MP}$ (`25,000,000` pixel) pre-decode cap preventing decompression bombs from exhausting Render's 512MB RAM ceiling, and maximum upload payload enforced at $15\text{ MB}$.
+4. **CORS Lockdown, Security Headers, Rate Limiting & Error Hygiene:**
+   * `CORSMiddleware` enforces exact `settings.CORS_ORIGINS` entries and anchored subdomain regexes only, wrapping all responses (including 500s).
+   * Audit middleware attaches `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self), microphone=()`, `X-XSS-Protection: 0`, and production `Strict-Transport-Security`, alongside sanitized `ERR_INTERNAL_SERVER_ERROR` 500 responses.
+   * Bounded in-memory `SlidingWindowRateLimiter` protects `/analyses`, `/personalize/*`, and `/feedback` write routes (`429 ERR_RATE_LIMIT_EXCEEDED` with `Retry-After` and `X-RateLimit-*` headers). All network transit enforced over TLS 1.3.
 
 ---
 

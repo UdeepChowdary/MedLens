@@ -313,6 +313,7 @@ CREATE TABLE user_profiles (
 |---|---|---|---|
 | `POST` | `/api/v1/analyses` | Optical scan pipeline & spatial OCR | [Section 5.1](#51-endpoint-post-apiv1analyses) |
 | `POST` | `/api/v1/analyses/text` | Multimodal manual text search fallback | [Section 5.3](#53-endpoint-post-apiv1analysestext) |
+| `DELETE` | `/api/v1/analyses/{analysis_id}` | Session-scoped scan deletion (`204 No Content`, cascaded cleanup) | [Section 5.1](#51-endpoint-post-apiv1analyses) |
 | `POST` | `/api/v1/personalize` | Structured JSON clinical risk evaluation (W1) | [Section 5.2](#52-endpoint-post-apiv1personalize) |
 | `POST` | `/api/v1/personalize/verify-key` | Live validation of user BYOK Gemini API key | [Section 12.4](#12-streaming-ai-architecture--server-sent-events-kalvium-week-2-streaming-responses) |
 | `POST` | `/api/v1/personalize/chat/stream` | Word-by-word Server-Sent Events (SSE) (W2) | [Section 12](#12-streaming-ai-architecture--server-sent-events-kalvium-week-2-streaming-responses) |
@@ -372,6 +373,8 @@ stateDiagram-v2
 
 ## 7. Standardized Error Catalog & Exception Hierarchy
 
+* **Runtime Error Contract (`app/core/errors.py` & `app/main.py`):** All domain failures extend `MedLensException` and serialize via `ErrorResponse` (`error_code`, `message`, `details`, `timestamp`). Includes `RateLimitExceededError` (`429 Too Many Requests`, `ERR_RATE_LIMIT_EXCEEDED`, `Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`), while unhandled exceptions return a sanitized `500` JSON payload (`ERR_INTERNAL_SERVER_ERROR`: `"An unexpected internal error occurred."`) with full CORS and security headers attached.
+
 ```python
 # app/core/exceptions.py
 from fastapi import HTTPException, status
@@ -409,7 +412,7 @@ class UnsupportedImageFormatException(MedLensException):
 
 ## 8. Test Strategy & Verification Suites
 
-### 8.1 Automated Unit & Integration Testing (183 Tests Across 26 Suites)
+### 8.1 Automated Unit & Integration Testing (207 Tests Across 28 Suites)
 MedLens maintains 100% automated test coverage across all image processing, OCR adapters, INN normalization, multi-salt queries, and REST endpoints:
 * **Test Runner:** `pytest` with `pytest-asyncio` plugin.
 * **Test Fixtures:**
@@ -607,16 +610,17 @@ To comply strictly with Render's 512MB RAM ceiling and avoid cold-start latency 
              │
              ▼
 ┌────────────────────────────────────────────────────────┐
-│ Embedding Pipeline                                     │
-│  - Online: Gemini `text-embedding-004` (768d)          │
-│  - Offline Fallback: 512d Normalized N-Gram / Word Hash│
+│ Dual-Space Embedding Pipeline                          │
+│  - Online: Cached Gemini `text-embedding-004` (768d)   │
+│  - Offline / Fallback: 512d Normalized N-Gram Hash     │
 └────────────────────────────────────────────────────────┘
              │
              ▼
 ┌────────────────────────────────────────────────────────┐
 │ `ClinicalVectorStore` (In-Memory Float32 Matrix)       │
 │  - Storage Footprint: <2MB RAM                         │
-│  - Similarity Metric: Cosine Similarity                │
+│  - Dimension-Isolated Cosine Similarity (L2-normed)    │
+│  - Full-Corpus 512d Fallback on Partial Online Errors  │
 │    cos(θ) = (u · v) / (||u|| * ||v||)                  │
 └────────────────────────────────────────────────────────┘
              │
