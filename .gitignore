@@ -75,3 +75,7 @@ frontend/public/wireframe.png
 /MedLens_Complete_Project_Documentation_final.docx
 /medlens_system_architecture_and_software_design_document.md
 /codebase_understanding_report.md
+
+# Local Audit / Scratch Artifacts
+.impeccable/
+backend/scratch/
