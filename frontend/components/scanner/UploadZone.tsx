@@ -37,6 +37,13 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      handleClick();
+    }
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       onFileSelected(e.target.files[0]);
@@ -45,8 +52,8 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
 
   if (showCamera) {
     return (
-      <div style={{ width: "100%", padding: "24px 0" }}>
-        <LiveCamera 
+      <div style={{ width: "100%", padding: "12px 0" }}>
+        <LiveCamera
           onCapture={(file) => {
             setShowCamera(false);
             onFileSelected(file);
@@ -59,19 +66,23 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label="Upload medicine packaging image by clicking, pressing Enter, or dragging and dropping"
       className="relative w-full max-w-2xl mx-auto rounded-2xl border-2 border-dashed flex flex-col items-center justify-center cursor-pointer"
-      style={{ 
-        minHeight: "350px", 
-        backgroundColor: isDragging ? 'rgba(37, 99, 235, 0.05)' : 'var(--surface-light)',
-        borderColor: isDragging ? 'var(--blue)' : '#cbd5e1',
-        transition: 'all 0.3s ease',
-        transform: isDragging ? 'scale(1.02)' : 'scale(1)',
-        padding: "48px"
+      style={{
+        minHeight: "320px",
+        backgroundColor: isDragging ? "var(--blue-dim)" : "var(--card-bg)",
+        borderColor: isDragging ? "var(--blue)" : "var(--border)",
+        transition: "background-color 0.25s ease, border-color 0.25s ease, transform 0.25s ease",
+        transform: isDragging ? "scale(1.01)" : "scale(1)",
+        padding: "40px 24px",
       }}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
     >
       <input
         type="file"
@@ -79,21 +90,31 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
         onChange={handleFileChange}
         accept="image/png, image/jpeg, image/jpg, image/webp"
         className="hidden"
+        tabIndex={-1}
+        aria-hidden="true"
       />
-      
-      <div style={{ backgroundColor: "rgba(37, 99, 235, 0.1)", padding: "20px", borderRadius: "50%", marginBottom: "24px" }}>
-        <IcoScan size={40} color="var(--blue)" />
+
+      <div
+        style={{
+          backgroundColor: "var(--blue-dim)",
+          padding: "18px",
+          borderRadius: "50%",
+          marginBottom: "20px",
+        }}
+      >
+        <IcoScan size={36} color="var(--blue)" />
       </div>
-      
-      <h3 style={{ fontSize: "24px", fontWeight: "bold", color: "var(--text-primary)", marginBottom: "12px", textAlign: "center" }}>
+
+      <h3 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "10px", textAlign: "center" }}>
         Upload or Take a Photo
       </h3>
-      <p style={{ color: "var(--text-secondary)", textAlign: "center", maxWidth: "450px", marginBottom: "32px", fontSize: "15px" }}>
-        Drag and drop an image of your medicine blister pack, bottle, or label, or click to browse.
+      <p style={{ color: "var(--text-secondary)", textAlign: "center", maxWidth: "430px", marginBottom: "28px", fontSize: "15px" }}>
+        Drag and drop a clear photo of your medicine blister pack, carton, or bottle label.
       </p>
-      
-      <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", justifyContent: "center" }}>
-        <button 
+
+      <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", justifyContent: "center" }}>
+        <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
             handleClick();
@@ -102,7 +123,8 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
         >
           Select Image
         </button>
-        <button 
+        <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
             setShowCamera(true);
@@ -112,9 +134,9 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
           Use Camera
         </button>
       </div>
-      
-      <p style={{ fontSize: "12px", color: "#94a3b8", marginTop: "32px" }}>
-        Supports .jpg, .png, .webp up to 15MB
+
+      <p style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "24px" }}>
+        Supports JPG, PNG, or WebP up to 15 MB
       </p>
     </div>
   );

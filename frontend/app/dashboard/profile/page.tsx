@@ -3,11 +3,13 @@
 import React, { useState, useEffect } from "react";
 import { IcoShield } from "@/components/Icons";
 import { useAuth } from "@/context/AuthContext";
-import { verifyGeminiKey, VerifyKeyResponse } from "@/lib/api";
+import {
+  verifyGeminiKey,
+  VerifyKeyResponse,
+  getStoredGeminiApiKey,
+  setStoredGeminiApiKey,
+} from "@/lib/api";
 import { saveProfileToFirestore, loadProfileFromFirestore } from "@/lib/firebaseSync";
-
-const DEFAULT_ALLERGIES = ["Penicillin", "Ibuprofen"];
-const DEFAULT_CONDITIONS = ["GERD / Acid Reflux"];
 
 const SUGGESTED_ALLERGIES = ["Penicillin", "Sulfa drugs", "Aspirin", "Ibuprofen", "Lactose", "Paracetamol", "NSAIDs"];
 const SUGGESTED_CONDITIONS = [
@@ -22,70 +24,100 @@ const SUGGESTED_CONDITIONS = [
   "Pregnancy",
 ];
 
+const SUGGESTED_MEDICATIONS = [
+  "Clopilet 75 (Clopidogrel)",
+  "Omez 20 (Omeprazole)",
+  "Ecosprin 75 (Aspirin)",
+  "Atorva 10 (Atorvastatin)",
+  "Glycomet 500 (Metformin)",
+  "Telma 40 (Telmisartan)",
+  "Ibuprofen 400",
+  "Dolo 650 (Paracetamol)",
+];
+
 export default function ProfilePage() {
   const { user } = useAuth();
-  const [fullName, setFullName] = useState(user?.displayName || "User");
-  const [email, setEmail] = useState(user?.email || "user@medlens.health");
+  const [fullName, setFullName] = useState("User");
+  const [email, setEmail] = useState("user@medlens.health");
 
-  // Health Profile State
-  const [allergies, setAllergies] = useState<string[]>(DEFAULT_ALLERGIES);
+  const [allergies, setAllergies] = useState<string[]>([]);
   const [newAllergyInput, setNewAllergyInput] = useState("");
   const [isAddingAllergy, setIsAddingAllergy] = useState(false);
 
-  const [conditions, setConditions] = useState<string[]>(DEFAULT_CONDITIONS);
+  const [conditions, setConditions] = useState<string[]>([]);
   const [newConditionInput, setNewConditionInput] = useState("");
   const [isAddingCondition, setIsAddingCondition] = useState(false);
 
-  // BYOK Gemini API Key State (Optional)
+  const [medications, setMedications] = useState<string[]>([]);
+  const [newMedicationInput, setNewMedicationInput] = useState("");
+  const [isAddingMedication, setIsAddingMedication] = useState(false);
+
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [showApiKey, setShowApiKey] = useState(false);
   const [isTestingKey, setIsTestingKey] = useState(false);
   const [keyValidation, setKeyValidation] = useState<VerifyKeyResponse | null>(null);
 
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (user?.displayName) setFullName(user.displayName);
-    if (user?.email) setEmail(user.email);
-    if (user?.uid) {
-      loadProfileFromFirestore(user.uid).then((cloudProfile) => {
-        if (cloudProfile) {
-          if (cloudProfile.allergies?.length) setAllergies(cloudProfile.allergies);
-          if (cloudProfile.conditions?.length) setConditions(cloudProfile.conditions);
-        }
-      });
-    }
+    const timer = setTimeout(() => {
+      if (user?.displayName) setFullName(user.displayName);
+      if (user?.email) setEmail(user.email);
+      if (user?.uid) {
+        loadProfileFromFirestore(user.uid).then((cloudProfile) => {
+          if (cloudProfile) {
+            if (Array.isArray(cloudProfile.allergies)) setAllergies(cloudProfile.allergies);
+            if (Array.isArray(cloudProfile.conditions)) setConditions(cloudProfile.conditions);
+          }
+        });
+      }
+    }, 0);
+    return () => clearTimeout(timer);
   }, [user]);
 
   useEffect(() => {
-    try {
-      const storedAllergies = localStorage.getItem("medlens_user_allergies");
-      if (storedAllergies) {
-        const parsed = JSON.parse(storedAllergies);
-        if (Array.isArray(parsed)) setAllergies(parsed);
+    const timer = setTimeout(() => {
+      try {
+        const storedAllergies = localStorage.getItem("medlens_user_allergies");
+        if (storedAllergies) {
+          const parsed = JSON.parse(storedAllergies);
+          if (Array.isArray(parsed)) setAllergies(parsed);
+        }
+
+        const storedConditions = localStorage.getItem("medlens_user_conditions");
+        if (storedConditions) {
+          const parsed = JSON.parse(storedConditions);
+          if (Array.isArray(parsed)) setConditions(parsed);
+        }
+
+        const storedMedications = localStorage.getItem("medlens_user_medications");
+        if (storedMedications) {
+          const parsed = JSON.parse(storedMedications);
+          if (Array.isArray(parsed)) setMedications(parsed);
+        }
+
+        const storedKey = getStoredGeminiApiKey();
+        if (storedKey) setGeminiApiKey(storedKey);
+
+        const storedName = localStorage.getItem("medlens_user_name");
+        if (storedName) setFullName(storedName);
+
+        const storedEmail = localStorage.getItem("medlens_user_email");
+        if (storedEmail) setEmail(storedEmail);
+      } catch {
+        // Storage read fallback
       }
-
-      const storedConditions = localStorage.getItem("medlens_user_conditions");
-      if (storedConditions) {
-        const parsed = JSON.parse(storedConditions);
-        if (Array.isArray(parsed)) setConditions(parsed);
-      }
-
-      const storedKey = localStorage.getItem("medlens_gemini_api_key");
-      if (storedKey) setGeminiApiKey(storedKey);
-
-      const storedName = localStorage.getItem("medlens_user_name");
-      if (storedName) setFullName(storedName);
-
-      const storedEmail = localStorage.getItem("medlens_user_email");
-      if (storedEmail) setEmail(storedEmail);
-    } catch {
-      // Fallback to defaults
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   const handleRemoveAllergy = (allergyToRemove: string) => {
     setAllergies((prev) => prev.filter((a) => a !== allergyToRemove));
+    setHasUnsavedChanges(true);
+    setSaveSuccess(false);
   };
 
   const handleAddAllergy = (itemToAdd?: string) => {
@@ -94,11 +126,15 @@ export default function ProfilePage() {
       setAllergies((prev) => [...prev, val]);
       setNewAllergyInput("");
       setIsAddingAllergy(false);
+      setHasUnsavedChanges(true);
+      setSaveSuccess(false);
     }
   };
 
   const handleRemoveCondition = (condToRemove: string) => {
     setConditions((prev) => prev.filter((c) => c !== condToRemove));
+    setHasUnsavedChanges(true);
+    setSaveSuccess(false);
   };
 
   const handleAddCondition = (itemToAdd?: string) => {
@@ -107,6 +143,25 @@ export default function ProfilePage() {
       setConditions((prev) => [...prev, val]);
       setNewConditionInput("");
       setIsAddingCondition(false);
+      setHasUnsavedChanges(true);
+      setSaveSuccess(false);
+    }
+  };
+
+  const handleRemoveMedication = (medToRemove: string) => {
+    setMedications((prev) => prev.filter((m) => m !== medToRemove));
+    setHasUnsavedChanges(true);
+    setSaveSuccess(false);
+  };
+
+  const handleAddMedication = (itemToAdd?: string) => {
+    const val = (itemToAdd || newMedicationInput).trim();
+    if (val && !medications.some((m) => m.toLowerCase() === val.toLowerCase())) {
+      setMedications((prev) => [...prev, val]);
+      setNewMedicationInput("");
+      setIsAddingMedication(false);
+      setHasUnsavedChanges(true);
+      setSaveSuccess(false);
     }
   };
 
@@ -132,96 +187,159 @@ export default function ProfilePage() {
   };
 
   const handleSave = async () => {
+    setIsSaving(true);
+    setSaveError(null);
+    setSaveSuccess(false);
+
     try {
       localStorage.setItem("medlens_user_allergies", JSON.stringify(allergies));
       localStorage.setItem("medlens_user_conditions", JSON.stringify(conditions));
-      if (geminiApiKey.trim()) {
-        localStorage.setItem("medlens_gemini_api_key", geminiApiKey.trim());
-      } else {
-        localStorage.removeItem("medlens_gemini_api_key");
-      }
+      localStorage.setItem("medlens_user_medications", JSON.stringify(medications));
+      setStoredGeminiApiKey(geminiApiKey);
       localStorage.setItem("medlens_user_name", fullName);
       localStorage.setItem("medlens_user_email", email);
 
-      // Synchronize with Cloud Firestore if user is authenticated
       if (user?.uid) {
         await saveProfileToFirestore(user.uid, { allergies, conditions });
       }
 
+      setHasUnsavedChanges(false);
       setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 4000);
-    } catch {
-      // Ignore storage errors
+      setTimeout(() => setSaveSuccess(false), 4500);
+    } catch (err: unknown) {
+      setSaveError(err instanceof Error ? err.message : "Could not save your profile changes. Please try again.");
+    } finally {
+      setIsSaving(false);
     }
   };
 
   return (
-    <div style={{ padding: "32px", maxWidth: "840px", margin: "0 auto" }}>
-      <div style={{ marginBottom: "28px" }}>
-        <h1 style={{ fontSize: "28px", fontWeight: "bold", color: "var(--text-primary)", marginBottom: "8px" }}>
-          Personalized Health Profile & Safety Settings
-        </h1>
-        <p style={{ color: "var(--text-secondary)", lineHeight: "1.6" }}>
-          Tailor MedLens to your health profile. Scanned medications are actively cross-checked against your documented
-          allergies and pre-existing conditions. Optionally provide your Gemini API key for clinical AI-powered cross-reactivity intelligence.
-        </p>
+    <div style={{ padding: "32px 24px", maxWidth: "840px", margin: "0 auto" }}>
+      <div style={{ marginBottom: "28px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px" }}>
+        <div>
+          <h1 style={{ fontSize: "28px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "8px" }}>
+            Health Profile &amp; Safety Settings
+          </h1>
+          <p style={{ color: "var(--text-secondary)", lineHeight: "1.6", maxWidth: "620px" }}>
+            Add your documented drug allergies and medical conditions so MedLens can flag conflicts automatically.
+            Optionally connect your personal Google Gemini API key for AI clinical cross-reactivity checks.
+          </p>
+        </div>
+
+        {hasUnsavedChanges && (
+          <span
+            style={{
+              fontSize: "12px",
+              fontWeight: 600,
+              padding: "5px 12px",
+              borderRadius: "9999px",
+              backgroundColor: "var(--surface-amber)",
+              color: "var(--amber)",
+              border: "1px solid var(--border-amber)",
+            }}
+          >
+            Unsaved changes
+          </span>
+        )}
       </div>
 
       {saveSuccess && (
-        <div style={{
-          marginBottom: "24px",
-          padding: "16px 20px",
-          backgroundColor: "#ecfdf5",
-          borderLeft: "4px solid #10b981",
-          borderRadius: "8px",
-          color: "#059669",
-          fontWeight: 500,
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-        }}>
-          <IcoShield size={20} color="#10b981" />
-          <span>Profile and health conditions saved &amp; synced across devices! Future medicine scans will cross-reference these entries.</span>
+        <div
+          role="status"
+          style={{
+            marginBottom: "24px",
+            padding: "16px 20px",
+            backgroundColor: "var(--surface-green)",
+            border: "1px solid var(--border-green)",
+            borderRadius: "12px",
+            color: "var(--green)",
+            fontWeight: 500,
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+          }}
+        >
+          <IcoShield size={20} color="var(--green)" />
+          <span>Profile saved. All upcoming scans will cross-check your documented allergies and conditions.</span>
+        </div>
+      )}
+
+      {saveError && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: "24px",
+            padding: "16px 20px",
+            backgroundColor: "var(--red-dim)",
+            border: "1px solid var(--border-red)",
+            borderRadius: "12px",
+            color: "var(--red)",
+            fontWeight: 500,
+          }}
+        >
+          {saveError}
         </div>
       )}
 
       {/* Personal Info */}
-      <div style={{
-        backgroundColor: "white",
-        border: "1px solid var(--border)",
-        borderRadius: "16px",
-        padding: "28px",
-        marginBottom: "24px",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
-      }}>
+      <div
+        style={{
+          backgroundColor: "var(--card-bg)",
+          border: "1px solid var(--border)",
+          borderRadius: "16px",
+          padding: "24px",
+          marginBottom: "24px",
+          boxShadow: "var(--shadow-sm)",
+        }}
+      >
         <h2 style={{ fontSize: "18px", fontWeight: 600, marginBottom: "20px", color: "var(--text-primary)" }}>
           Personal Information
         </h2>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
+        <div className="mobile-col">
           <div>
-            <label style={{ display: "block", fontSize: "14px", fontWeight: 500, marginBottom: "8px", color: "var(--text-primary)" }}>
+            <label htmlFor="profile-name" style={{ display: "block", fontSize: "14px", fontWeight: 500, marginBottom: "8px", color: "var(--text-primary)" }}>
               Full Name
             </label>
             <input
+              id="profile-name"
               type="text"
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              onChange={(e) => {
+                setFullName(e.target.value);
+                setHasUnsavedChanges(true);
+              }}
               style={{
-                width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "15px", outline: "none"
+                width: "100%",
+                padding: "12px 14px",
+                borderRadius: "8px",
+                border: "1px solid var(--border)",
+                backgroundColor: "var(--input-bg)",
+                color: "var(--text-primary)",
+                fontSize: "15px",
               }}
             />
           </div>
           <div>
-            <label style={{ display: "block", fontSize: "14px", fontWeight: 500, marginBottom: "8px", color: "var(--text-primary)" }}>
+            <label htmlFor="profile-email" style={{ display: "block", fontSize: "14px", fontWeight: 500, marginBottom: "8px", color: "var(--text-primary)" }}>
               Email Address
             </label>
             <input
+              id="profile-email"
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setHasUnsavedChanges(true);
+              }}
               style={{
-                width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "15px", outline: "none"
+                width: "100%",
+                padding: "12px 14px",
+                borderRadius: "8px",
+                border: "1px solid var(--border)",
+                backgroundColor: "var(--input-bg)",
+                color: "var(--text-primary)",
+                fontSize: "15px",
               }}
             />
           </div>
@@ -229,61 +347,98 @@ export default function ProfilePage() {
       </div>
 
       {/* Documented Allergies */}
-      <div style={{
-        backgroundColor: "white",
-        border: "1px solid var(--border)",
-        borderRadius: "16px",
-        padding: "28px",
-        marginBottom: "24px",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
-      }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+      <div
+        style={{
+          backgroundColor: "var(--card-bg)",
+          border: "1px solid var(--border)",
+          borderRadius: "16px",
+          padding: "24px",
+          marginBottom: "24px",
+          boxShadow: "var(--shadow-sm)",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
           <h2 style={{ fontSize: "18px", fontWeight: 600, color: "var(--text-primary)" }}>
-            Documented Drug Allergies & Chemical Sensitivities
+            Documented Drug Allergies &amp; Sensitivities
           </h2>
-          <span style={{ fontSize: "12px", padding: "3px 8px", borderRadius: "12px", backgroundColor: "#fee2e2", color: "#dc2626", fontWeight: 600 }}>
+          <span
+            style={{
+              fontSize: "12px",
+              padding: "3px 10px",
+              borderRadius: "12px",
+              backgroundColor: allergies.length > 0 ? "var(--red-dim)" : "var(--surface-alt)",
+              color: allergies.length > 0 ? "var(--red)" : "var(--text-secondary)",
+              border: `1px solid ${allergies.length > 0 ? "var(--border-red)" : "var(--border)"}`,
+              fontWeight: 600,
+            }}
+          >
             {allergies.length} Documented
           </span>
         </div>
         <p style={{ fontSize: "14px", color: "var(--text-secondary)", marginBottom: "20px", lineHeight: "1.5" }}>
-          Add substances or drug classes that trigger adverse reactions (e.g. <em>Penicillin, Sulfa, Ibuprofen, Aspirin, Lactose</em>).
+          Add only substances or drug classes that trigger adverse reactions for you (e.g., <em>Penicillin, Sulfa, Ibuprofen</em>).
         </p>
 
-        {/* Existing Allergy Tags */}
+        {allergies.length === 0 && !isAddingAllergy && (
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: "8px",
+              backgroundColor: "var(--surface)",
+              border: "1px solid var(--border)",
+              color: "var(--text-secondary)",
+              fontSize: "13px",
+              marginBottom: "14px",
+            }}
+          >
+            No drug allergies saved yet. Add one below or pick a common suggestion if applicable.
+          </div>
+        )}
+
         <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "16px" }}>
           {allergies.map((allergy) => (
-            <div key={allergy} style={{
-              backgroundColor: "#fee2e2",
-              color: "#dc2626",
-              padding: "8px 14px",
-              borderRadius: "8px",
-              fontSize: "14px",
-              fontWeight: 500,
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              border: "1px solid rgba(239,68,68,0.2)"
-            }}>
+            <div
+              key={allergy}
+              style={{
+                backgroundColor: "var(--red-dim)",
+                color: "var(--red)",
+                padding: "8px 12px",
+                borderRadius: "8px",
+                fontSize: "14px",
+                fontWeight: 500,
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                border: "1px solid var(--border-red)",
+              }}
+            >
               <span>{allergy}</span>
               <button
                 type="button"
                 onClick={() => handleRemoveAllergy(allergy)}
-                style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", display: "flex", padding: "2px" }}
-                title={`Remove ${allergy}`}
+                aria-label={`Remove allergy ${allergy}`}
+                style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", padding: "2px" }}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18"></line>
-                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
                 </svg>
               </button>
             </div>
           ))}
 
           {isAddingAllergy ? (
-            <form onSubmit={(e) => { e.preventDefault(); handleAddAllergy(); }} style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleAddAllergy();
+              }}
+              style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}
+            >
               <input
                 type="text"
                 autoFocus
+                aria-label="New drug allergy"
                 placeholder="e.g. Sulfa drugs"
                 value={newAllergyInput}
                 onChange={(e) => setNewAllergyInput(e.target.value)}
@@ -291,21 +446,22 @@ export default function ProfilePage() {
                   padding: "7px 12px",
                   borderRadius: "6px",
                   border: "1px solid var(--blue)",
+                  backgroundColor: "var(--input-bg)",
+                  color: "var(--text-primary)",
                   fontSize: "14px",
-                  outline: "none"
                 }}
               />
               <button
                 type="submit"
                 style={{
                   backgroundColor: "var(--blue)",
-                  color: "white",
+                  color: "#ffffff",
                   border: "none",
                   padding: "8px 14px",
                   borderRadius: "6px",
                   fontSize: "13px",
                   fontWeight: 600,
-                  cursor: "pointer"
+                  cursor: "pointer",
                 }}
               >
                 Add
@@ -320,7 +476,7 @@ export default function ProfilePage() {
                   padding: "7px 10px",
                   borderRadius: "6px",
                   fontSize: "13px",
-                  cursor: "pointer"
+                  cursor: "pointer",
                 }}
               >
                 Cancel
@@ -339,32 +495,28 @@ export default function ProfilePage() {
                 fontSize: "14px",
                 fontWeight: 600,
                 cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px"
               }}
             >
-              <span>+ Add Allergy</span>
+              + Add Allergy
             </button>
           )}
         </div>
 
-        {/* Quick Suggestion Chips */}
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "12px", color: "var(--text-secondary)" }}>
-          <span>Suggestions:</span>
+          <span>Common allergies:</span>
           {SUGGESTED_ALLERGIES.filter((s) => !allergies.some((a) => a.toLowerCase() === s.toLowerCase())).map((item) => (
             <button
               key={item}
               type="button"
               onClick={() => handleAddAllergy(item)}
               style={{
-                padding: "3px 8px",
+                padding: "4px 10px",
                 borderRadius: "12px",
                 border: "1px solid var(--border)",
-                backgroundColor: "#f8fafc",
+                backgroundColor: "var(--surface)",
                 color: "var(--text-secondary)",
                 cursor: "pointer",
-                fontSize: "12px"
+                fontSize: "12px",
               }}
             >
               + {item}
@@ -373,62 +525,99 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Pre-Existing Health Conditions & Diseases */}
-      <div style={{
-        backgroundColor: "white",
-        border: "1px solid var(--border)",
-        borderRadius: "16px",
-        padding: "28px",
-        marginBottom: "24px",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
-      }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+      {/* Pre-Existing Health Conditions */}
+      <div
+        style={{
+          backgroundColor: "var(--card-bg)",
+          border: "1px solid var(--border)",
+          borderRadius: "16px",
+          padding: "24px",
+          marginBottom: "24px",
+          boxShadow: "var(--shadow-sm)",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
           <h2 style={{ fontSize: "18px", fontWeight: 600, color: "var(--text-primary)" }}>
-            Pre-Existing Health Conditions & Chronic Diseases
+            Pre-Existing Health Conditions
           </h2>
-          <span style={{ fontSize: "12px", padding: "3px 8px", borderRadius: "12px", backgroundColor: "#e0f2fe", color: "#0284c7", fontWeight: 600 }}>
+          <span
+            style={{
+              fontSize: "12px",
+              padding: "3px 10px",
+              borderRadius: "12px",
+              backgroundColor: "var(--surface-blue)",
+              color: "var(--blue)",
+              border: "1px solid var(--blue-border)",
+              fontWeight: 600,
+            }}
+          >
             {conditions.length} Documented
           </span>
         </div>
         <p style={{ fontSize: "14px", color: "var(--text-secondary)", marginBottom: "20px", lineHeight: "1.5" }}>
-          Document diagnosed medical conditions to evaluate whether a medication is clinically indicated, requires dosage adjustment, or is contraindicated.
+          Add diagnosed conditions to check whether a scanned medicine requires extra caution or avoids organ stress.
         </p>
 
-        {/* Existing Condition Tags */}
+        {conditions.length === 0 && !isAddingCondition && (
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: "8px",
+              backgroundColor: "var(--surface)",
+              border: "1px solid var(--border)",
+              color: "var(--text-secondary)",
+              fontSize: "13px",
+              marginBottom: "14px",
+            }}
+          >
+            No medical conditions saved yet.
+          </div>
+        )}
+
         <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "16px" }}>
           {conditions.map((cond) => (
-            <div key={cond} style={{
-              backgroundColor: "#e0f2fe",
-              color: "#0369a1",
-              padding: "8px 14px",
-              borderRadius: "8px",
-              fontSize: "14px",
-              fontWeight: 500,
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              border: "1px solid rgba(2,132,199,0.2)"
-            }}>
+            <div
+              key={cond}
+              style={{
+                backgroundColor: "var(--surface-blue)",
+                color: "var(--blue)",
+                padding: "8px 12px",
+                borderRadius: "8px",
+                fontSize: "14px",
+                fontWeight: 500,
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                border: "1px solid var(--blue-border)",
+              }}
+            >
               <span>{cond}</span>
               <button
                 type="button"
                 onClick={() => handleRemoveCondition(cond)}
-                style={{ background: "none", border: "none", color: "#0369a1", cursor: "pointer", display: "flex", padding: "2px" }}
-                title={`Remove ${cond}`}
+                aria-label={`Remove condition ${cond}`}
+                style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", padding: "2px" }}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18"></line>
-                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
                 </svg>
               </button>
             </div>
           ))}
 
           {isAddingCondition ? (
-            <form onSubmit={(e) => { e.preventDefault(); handleAddCondition(); }} style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleAddCondition();
+              }}
+              style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}
+            >
               <input
                 type="text"
                 autoFocus
+                aria-label="New health condition"
                 placeholder="e.g. Hypertension"
                 value={newConditionInput}
                 onChange={(e) => setNewConditionInput(e.target.value)}
@@ -436,21 +625,22 @@ export default function ProfilePage() {
                   padding: "7px 12px",
                   borderRadius: "6px",
                   border: "1px solid var(--blue)",
+                  backgroundColor: "var(--input-bg)",
+                  color: "var(--text-primary)",
                   fontSize: "14px",
-                  outline: "none"
                 }}
               />
               <button
                 type="submit"
                 style={{
                   backgroundColor: "var(--blue)",
-                  color: "white",
+                  color: "#ffffff",
                   border: "none",
                   padding: "8px 14px",
                   borderRadius: "6px",
                   fontSize: "13px",
                   fontWeight: 600,
-                  cursor: "pointer"
+                  cursor: "pointer",
                 }}
               >
                 Add
@@ -465,7 +655,7 @@ export default function ProfilePage() {
                   padding: "7px 10px",
                   borderRadius: "6px",
                   fontSize: "13px",
-                  cursor: "pointer"
+                  cursor: "pointer",
                 }}
               >
                 Cancel
@@ -484,32 +674,28 @@ export default function ProfilePage() {
                 fontSize: "14px",
                 fontWeight: 600,
                 cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px"
               }}
             >
-              <span>+ Add Condition</span>
+              + Add Condition
             </button>
           )}
         </div>
 
-        {/* Quick Suggestion Chips */}
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "12px", color: "var(--text-secondary)" }}>
-          <span>Suggestions:</span>
+          <span>Common conditions:</span>
           {SUGGESTED_CONDITIONS.filter((s) => !conditions.some((c) => c.toLowerCase() === s.toLowerCase())).map((item) => (
             <button
               key={item}
               type="button"
               onClick={() => handleAddCondition(item)}
               style={{
-                padding: "3px 8px",
+                padding: "4px 10px",
                 borderRadius: "12px",
                 border: "1px solid var(--border)",
-                backgroundColor: "#f8fafc",
+                backgroundColor: "var(--surface)",
                 color: "var(--text-secondary)",
                 cursor: "pointer",
-                fontSize: "12px"
+                fontSize: "12px",
               }}
             >
               + {item}
@@ -518,61 +704,243 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Bring Your Own Key (BYOK) - Google Gemini API */}
-      <div style={{
-        backgroundColor: "white",
-        border: "1px solid #e2e8f0",
-        borderRadius: "16px",
-        padding: "28px",
-        marginBottom: "32px",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
-      }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "8px" }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "4px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 600, color: "var(--text-primary)" }}>
-                Google Gemini API Key
-              </h2>
-              <span style={{
-                fontSize: "12px",
-                padding: "3px 10px",
-                borderRadius: "12px",
-                backgroundColor: "#f1f5f9",
-                color: "#475569",
-                fontWeight: 600,
-                border: "1px solid #cbd5e1"
-              }}>
-                Optional • Bring Your Own Key (BYOK)
-              </span>
-            </div>
-            <p style={{ fontSize: "14px", color: "var(--text-secondary)", lineHeight: "1.5" }}>
-              Provide your own Google Gemini API key to unlock clinical AI cross-reactivity and contraindication assessments tailored directly to your health conditions and allergies. If omitted, MedLens operates on standard pharmacopeia monograph rules.
-            </p>
+      {/* Current Daily Medications */}
+      <div
+        style={{
+          backgroundColor: "var(--card-bg)",
+          border: "1px solid var(--border)",
+          borderRadius: "16px",
+          padding: "24px",
+          marginBottom: "24px",
+          boxShadow: "var(--shadow-sm)",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
+          <h2 style={{ fontSize: "18px", fontWeight: 600, color: "var(--text-primary)" }}>
+            Current Daily Medications
+          </h2>
+          <span
+            style={{
+              fontSize: "12px",
+              padding: "3px 10px",
+              borderRadius: "12px",
+              backgroundColor: "var(--surface-green)",
+              color: "var(--green)",
+              border: "1px solid var(--border-green)",
+              fontWeight: 600,
+            }}
+          >
+            {medications.length} Active
+          </span>
+        </div>
+        <p style={{ fontSize: "14px", color: "var(--text-secondary)", marginBottom: "20px", lineHeight: "1.5" }}>
+          List medicines you take regularly so MedLens automatically flags drug-drug interactions and duplicate salts when you scan a new pack.
+        </p>
+
+        {medications.length === 0 && !isAddingMedication && (
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: "8px",
+              backgroundColor: "var(--surface)",
+              border: "1px solid var(--border)",
+              color: "var(--text-secondary)",
+              fontSize: "13px",
+              marginBottom: "14px",
+            }}
+          >
+            No daily medications saved yet.
           </div>
+        )}
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "16px" }}>
+          {medications.map((med) => (
+            <div
+              key={med}
+              style={{
+                backgroundColor: "var(--surface-green)",
+                color: "var(--green)",
+                padding: "8px 12px",
+                borderRadius: "8px",
+                fontSize: "14px",
+                fontWeight: 500,
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                border: "1px solid var(--border-green)",
+              }}
+            >
+              <span>{med}</span>
+              <button
+                type="button"
+                onClick={() => handleRemoveMedication(med)}
+                aria-label={`Remove medication ${med}`}
+                style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", padding: "2px" }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+          ))}
+
+          {isAddingMedication ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleAddMedication();
+              }}
+              style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}
+            >
+              <input
+                type="text"
+                autoFocus
+                aria-label="New daily medication"
+                placeholder="e.g. Clopilet 75 or Omeprazole"
+                value={newMedicationInput}
+                onChange={(e) => setNewMedicationInput(e.target.value)}
+                style={{
+                  padding: "7px 12px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--blue)",
+                  backgroundColor: "var(--input-bg)",
+                  color: "var(--text-primary)",
+                  fontSize: "14px",
+                }}
+              />
+              <button
+                type="submit"
+                style={{
+                  backgroundColor: "var(--blue)",
+                  color: "#ffffff",
+                  border: "none",
+                  padding: "8px 14px",
+                  borderRadius: "6px",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Add
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAddingMedication(false)}
+                style={{
+                  backgroundColor: "transparent",
+                  color: "var(--text-secondary)",
+                  border: "1px solid var(--border)",
+                  padding: "7px 10px",
+                  borderRadius: "6px",
+                  fontSize: "13px",
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsAddingMedication(true)}
+              style={{
+                backgroundColor: "transparent",
+                border: "1px dashed var(--border)",
+                color: "var(--blue)",
+                padding: "8px 16px",
+                borderRadius: "8px",
+                fontSize: "14px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              + Add Medication
+            </button>
+          )}
         </div>
 
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "12px", color: "var(--text-secondary)" }}>
+          <span>Common medications:</span>
+          {SUGGESTED_MEDICATIONS.filter((s) => !medications.some((m) => m.toLowerCase() === s.toLowerCase())).map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => handleAddMedication(item)}
+              style={{
+                padding: "4px 10px",
+                borderRadius: "12px",
+                border: "1px solid var(--border)",
+                backgroundColor: "var(--surface)",
+                color: "var(--text-secondary)",
+                cursor: "pointer",
+                fontSize: "12px",
+              }}
+            >
+              + {item}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* BYOK Gemini API Key */}
+      <div
+        style={{
+          backgroundColor: "var(--card-bg)",
+          border: "1px solid var(--border)",
+          borderRadius: "16px",
+          padding: "24px",
+          marginBottom: "32px",
+          boxShadow: "var(--shadow-sm)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "6px" }}>
+          <h2 style={{ fontSize: "18px", fontWeight: 600, color: "var(--text-primary)" }}>
+            Google Gemini API Key
+          </h2>
+          <span
+            style={{
+              fontSize: "12px",
+              padding: "3px 10px",
+              borderRadius: "12px",
+              backgroundColor: "var(--surface-alt)",
+              color: "var(--text-secondary)",
+              fontWeight: 600,
+              border: "1px solid var(--border)",
+            }}
+          >
+            Optional • Bring Your Own Key
+          </span>
+        </div>
+        <p style={{ fontSize: "14px", color: "var(--text-secondary)", lineHeight: "1.5" }}>
+          Add your own Google Gemini API key for AI-powered cross-reactivity insights. Without a key, MedLens runs using deterministic pharmacopeia rules.
+        </p>
+
         <div style={{ marginTop: "20px" }}>
-          <label style={{ display: "block", fontSize: "14px", fontWeight: 500, marginBottom: "8px", color: "var(--text-primary)" }}>
+          <label htmlFor="profile-gemini-key" style={{ display: "block", fontSize: "14px", fontWeight: 500, marginBottom: "8px", color: "var(--text-primary)" }}>
             Gemini API Key
           </label>
-          <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-            <div style={{ position: "relative", flex: 1 }}>
+          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ position: "relative", flex: "1 1 260px" }}>
               <input
+                id="profile-gemini-key"
                 type={showApiKey ? "text" : "password"}
                 placeholder="Enter your Gemini API key..."
                 value={geminiApiKey}
                 onChange={(e) => {
                   setGeminiApiKey(e.target.value);
                   setKeyValidation(null);
+                  setHasUnsavedChanges(true);
                 }}
                 style={{
                   width: "100%",
-                  padding: "12px 48px 12px 16px",
+                  padding: "12px 54px 12px 14px",
                   borderRadius: "8px",
                   border: "1px solid var(--border)",
+                  backgroundColor: "var(--input-bg)",
+                  color: "var(--text-primary)",
                   fontSize: "14px",
-                  fontFamily: "monospace",
-                  outline: "none"
+                  fontFamily: "var(--font-mono)",
                 }}
               />
               <button
@@ -588,7 +956,7 @@ export default function ProfilePage() {
                   cursor: "pointer",
                   color: "var(--text-secondary)",
                   fontSize: "12px",
-                  fontWeight: 600
+                  fontWeight: 600,
                 }}
               >
                 {showApiKey ? "Hide" : "Show"}
@@ -600,7 +968,7 @@ export default function ProfilePage() {
               onClick={handleTestGeminiKey}
               disabled={isTestingKey || !geminiApiKey.trim()}
               style={{
-                backgroundColor: "#f8fafc",
+                backgroundColor: "var(--surface)",
                 color: "var(--text-primary)",
                 border: "1px solid var(--border)",
                 padding: "12px 20px",
@@ -609,34 +977,35 @@ export default function ProfilePage() {
                 fontWeight: 600,
                 cursor: isTestingKey || !geminiApiKey.trim() ? "not-allowed" : "pointer",
                 opacity: !geminiApiKey.trim() ? 0.6 : 1,
-                whiteSpace: "nowrap"
+                whiteSpace: "nowrap",
               }}
             >
               {isTestingKey ? "Testing..." : "Test Key"}
             </button>
           </div>
 
-          {/* Validation Feedback */}
           {keyValidation && (
-            <div style={{
-              marginTop: "12px",
-              padding: "10px 14px",
-              borderRadius: "8px",
-              fontSize: "13px",
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              backgroundColor: keyValidation.valid ? "#ecfdf5" : "#fef2f2",
-              color: keyValidation.valid ? "#059669" : "#dc2626",
-              border: `1px solid ${keyValidation.valid ? "#a7f3d0" : "#fecaca"}`
-            }}>
-              <span>{keyValidation.valid ? "✓" : "⚠"}</span>
+            <div
+              role="status"
+              style={{
+                marginTop: "12px",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                fontSize: "13px",
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                backgroundColor: keyValidation.valid ? "var(--surface-green)" : "var(--red-dim)",
+                color: keyValidation.valid ? "var(--green)" : "var(--red)",
+                border: `1px solid ${keyValidation.valid ? "var(--border-green)" : "var(--border-red)"}`,
+              }}
+            >
               <span>{keyValidation.message}</span>
             </div>
           )}
 
-          <div style={{ marginTop: "12px", fontSize: "12px", color: "var(--text-secondary)", display: "flex", justifyContent: "space-between" }}>
-            <span>Your key is stored securely in your browser and sent only when running personalized consultations.</span>
+          <div style={{ marginTop: "12px", fontSize: "12px", color: "var(--text-secondary)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+            <span>Stored locally in your browser and sent only when running personalized checks.</span>
             <a
               href="https://aistudio.google.com/app/apikey"
               target="_blank"
@@ -652,20 +1021,17 @@ export default function ProfilePage() {
       {/* Global Save Button */}
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <button
-          onClick={handleSave}
+          type="button"
+          onClick={() => void handleSave()}
+          disabled={isSaving}
+          className="btn-primary"
           style={{
-            backgroundColor: "var(--blue)",
-            color: "white",
             padding: "14px 32px",
-            borderRadius: "8px",
-            fontWeight: 600,
-            fontSize: "16px",
-            border: "none",
-            cursor: "pointer",
-            boxShadow: "0 2px 4px rgba(37,99,235,0.2)"
+            fontSize: "15.5px",
+            opacity: isSaving ? 0.7 : 1,
           }}
         >
-          Save All Changes
+          {isSaving ? "Saving..." : "Save Profile Settings"}
         </button>
       </div>
     </div>

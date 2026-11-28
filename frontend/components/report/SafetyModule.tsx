@@ -1,5 +1,5 @@
 import React from "react";
-import { IcoX } from "../Icons"; // Will use IcoX for warnings
+import { IcoShield } from "../Icons";
 
 export interface SafetyProfile {
   purpose_summary: string;
@@ -14,53 +14,109 @@ interface SafetyModuleProps {
 
 export default function SafetyModule({ profile }: SafetyModuleProps) {
   return (
-    <div style={{ backgroundColor: "#fff1f2", borderRadius: "12px", padding: "24px", border: "1px solid #ffe4e6", marginBottom: "16px" }}>
-      <h3 style={{ fontSize: "20px", fontWeight: 700, color: "#881337", marginBottom: "16px", display: "flex", alignItems: "center", gap: "8px", margin: "0 0 16px 0" }}>
-        <span style={{ backgroundColor: "#fecdd3", color: "#be123c", padding: "4px", borderRadius: "4px", display: "flex" }}><IcoX size={16} /></span>
-        Safety & Precautions
-      </h3>
-      
-      <p style={{ color: "#9f1239", fontSize: "14px", fontWeight: 500, margin: "0 0 24px 0" }}>
-        {profile.purpose_summary}
-      </p>
+    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+      {/* Neutral Clinical Purpose Summary */}
+      {profile.purpose_summary && (
+        <div
+          style={{
+            backgroundColor: "var(--card-bg)",
+            borderRadius: "14px",
+            padding: "20px 24px",
+            border: "1px solid var(--border)",
+            boxShadow: "var(--shadow-sm)",
+          }}
+        >
+          <h2 style={{ fontSize: "16px", fontWeight: 700, color: "var(--text-primary)", margin: "0 0 6px 0", display: "flex", alignItems: "center", gap: "8px" }}>
+            <IcoShield size={18} color="var(--blue)" />
+            <span>What This Medicine Is Used For</span>
+          </h2>
+          <p style={{ color: "var(--text-secondary)", fontSize: "14.5px", lineHeight: 1.6, margin: 0 }}>
+            {profile.purpose_summary}
+          </p>
+        </div>
+      )}
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "24px" }}>
-        {profile.contraindications.length > 0 && (
-          <div style={{ flex: "1 1 300px" }}>
-            <h4 style={{ fontSize: "14px", fontWeight: 700, color: "#881337", textTransform: "uppercase", letterSpacing: "0.5px", margin: "0 0 8px 0" }}>Contraindications (Do Not Use If)</h4>
-            <ul style={{ paddingLeft: "20px", margin: 0, color: "#9f1239", fontSize: "14px", display: "flex", flexDirection: "column", gap: "4px" }}>
-              {profile.contraindications.map((item, idx) => <li key={idx} style={{ marginBottom: "4px" }}>{item}</li>)}
-            </ul>
-          </div>
-        )}
+      {/* Critical Warnings, Precautions & Side Effects */}
+      <div
+        style={{
+          backgroundColor: "var(--red-dim)",
+          borderRadius: "14px",
+          padding: "24px",
+          border: "1px solid var(--border-red)",
+        }}
+      >
+        <h3
+          style={{
+            fontSize: "18px",
+            fontWeight: 700,
+            color: "var(--red)",
+            margin: "0 0 16px 0",
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+          }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <span>Safety Warnings &amp; Precautions</span>
+        </h3>
 
-        {profile.precautions.length > 0 && (
-          <div style={{ flex: "1 1 300px" }}>
-            <h4 style={{ fontSize: "14px", fontWeight: 700, color: "#881337", textTransform: "uppercase", letterSpacing: "0.5px", margin: "0 0 8px 0" }}>General Precautions</h4>
-            <ul style={{ paddingLeft: "20px", margin: 0, color: "#9f1239", fontSize: "14px", display: "flex", flexDirection: "column", gap: "4px" }}>
-              {profile.precautions.map((item, idx) => <li key={idx} style={{ marginBottom: "4px" }}>{item}</li>)}
-            </ul>
-          </div>
-        )}
-
-        {profile.adverse_effects.length > 0 && (
-          <div style={{ flex: "1 1 100%", marginTop: "8px" }}>
-            <h4 style={{ fontSize: "14px", fontWeight: 700, color: "#881337", textTransform: "uppercase", letterSpacing: "0.5px", margin: "0 0 8px 0" }}>Possible Adverse Effects</h4>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-              {profile.adverse_effects.map((item, idx) => (
-                <span key={idx} style={{ backgroundColor: "rgba(255, 255, 255, 0.6)", color: "#9f1239", padding: "4px 10px", borderRadius: "4px", fontSize: "12px", fontWeight: 500, border: "1px solid #fecdd3" }}>
-                  {item}
-                </span>
-              ))}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "24px" }}>
+          {profile.contraindications.length > 0 && (
+            <div style={{ flex: "1 1 280px" }}>
+              <h4 style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--red)", textTransform: "uppercase", letterSpacing: "0.05em", margin: "0 0 8px 0" }}>
+                Do Not Use If (Contraindications)
+              </h4>
+              <ul style={{ paddingLeft: "20px", margin: 0, color: "var(--text-primary)", fontSize: "14px", lineHeight: 1.55, display: "flex", flexDirection: "column", gap: "6px" }}>
+                {profile.contraindications.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
             </div>
-          </div>
-        )}
-      </div>
-      
-      <div style={{ marginTop: "24px", paddingTop: "16px", borderTop: "1px solid rgba(254, 205, 211, 0.5)" }}>
-        <p style={{ fontSize: "12px", color: "rgba(190, 18, 60, 0.7)", fontStyle: "italic", margin: 0 }}>
-          Disclaimer: MedLens provides informational packaging breakdowns only. Consult a healthcare professional for diagnosis or treatment decisions.
-        </p>
+          )}
+
+          {profile.precautions.length > 0 && (
+            <div style={{ flex: "1 1 280px" }}>
+              <h4 style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--red)", textTransform: "uppercase", letterSpacing: "0.05em", margin: "0 0 8px 0" }}>
+                Key Precautions
+              </h4>
+              <ul style={{ paddingLeft: "20px", margin: 0, color: "var(--text-primary)", fontSize: "14px", lineHeight: 1.55, display: "flex", flexDirection: "column", gap: "6px" }}>
+                {profile.precautions.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {profile.adverse_effects.length > 0 && (
+            <div style={{ flex: "1 1 100%", marginTop: "4px" }}>
+              <h4 style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--red)", textTransform: "uppercase", letterSpacing: "0.05em", margin: "0 0 8px 0" }}>
+                Possible Side Effects
+              </h4>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {profile.adverse_effects.map((item, idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      backgroundColor: "var(--card-bg)",
+                      color: "var(--text-primary)",
+                      padding: "4px 10px",
+                      borderRadius: "6px",
+                      fontSize: "12.5px",
+                      fontWeight: 500,
+                      border: "1px solid var(--border-red)",
+                    }}
+                  >
+                    {item}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

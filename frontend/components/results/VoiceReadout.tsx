@@ -18,11 +18,13 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
     speechLang,
     setSpeechLang,
     hasNativeVoice,
+    getBestVoiceForLang,
     activeVoiceName,
   } = useAccessibility();
 
   const [scriptMode, setScriptMode] = useState<ScriptMode>("auto");
   const [showTranscript, setShowTranscript] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const medName = report.product.detected_name || "Prescribed Medicine";
   const actives =
@@ -257,20 +259,22 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
     { code: "es-ES", label: "Español" },
   ];
 
+  const detectedVoiceName = activeVoiceName || getBestVoiceForLang(speechLang)?.name;
+
   return (
     <div
       style={{
-        backgroundColor: "#ffffff",
-        border: "1px solid #cbd5e1",
+        backgroundColor: "var(--card-bg)",
+        border: "1px solid var(--border)",
         borderRadius: "16px",
         padding: "18px 22px",
-        boxShadow: "0 2px 8px rgba(0,0,0,0.04)",
+        boxShadow: "var(--shadow-sm)",
         display: "flex",
         flexDirection: "column",
         gap: "14px",
       }}
     >
-      {/* Top Row: Play Button, Status Title & Badges */}
+      {/* Top Row: Play Button & Title */}
       <div
         style={{
           display: "flex",
@@ -288,51 +292,49 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
               isSpeaking ? "Stop voice readout" : "Listen to audio summary of this medicine"
             }
             style={{
-              width: "46px",
-              height: "46px",
+              width: "44px",
+              height: "44px",
               borderRadius: "50%",
-              backgroundColor: isSpeaking ? "#dc2626" : "#2563eb",
-              color: "white",
+              backgroundColor: isSpeaking ? "var(--red)" : "var(--blue)",
+              color: "#ffffff",
               border: "none",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              fontSize: "20px",
+              fontSize: "18px",
               cursor: "pointer",
               flexShrink: 0,
-              transition: "all 0.15s ease",
-              boxShadow: isSpeaking
-                ? "0 0 16px rgba(220, 38, 38, 0.45)"
-                : "0 4px 12px rgba(37, 99, 235, 0.3)",
+              boxShadow: "var(--shadow-sm)",
             }}
-            className="hover:scale-105"
           >
-            {isSpeaking ? "⏹" : "🔊"}
+            {isSpeaking ? "■" : "▶"}
           </button>
 
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-              <span style={{ fontSize: "15px", fontWeight: 700, color: "#0f172a" }}>
+              <span style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>
                 {isSpeaking
                   ? "Speaking Medicine Instructions..."
                   : "Listen to Spoken Instructions"}
               </span>
-              <span
-                style={{
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  backgroundColor: isSpeaking ? "#fee2e2" : "#eff6ff",
-                  color: isSpeaking ? "#dc2626" : "#2563eb",
-                  padding: "2px 8px",
-                  borderRadius: "12px",
-                  border: `1px solid ${isSpeaking ? "#fecaca" : "#bfdbfe"}`,
-                }}
-              >
-                {isSpeaking ? "Live Audio Active" : "Vernacular Audio AI"}
-              </span>
+              {isSpeaking && (
+                <span
+                  style={{
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    backgroundColor: "var(--red-dim)",
+                    color: "var(--red)",
+                    padding: "2px 8px",
+                    borderRadius: "12px",
+                    border: "1px solid var(--border-red)",
+                  }}
+                >
+                  Live Audio Active
+                </span>
+              )}
             </div>
-            <p style={{ fontSize: "12.5px", color: "#64748b", margin: "2px 0 0 0" }}>
-              High-clarity medical audio for elderly patients &amp; vernacular speakers.
+            <p style={{ fontSize: "12.5px", color: "var(--text-secondary)", margin: "2px 0 0 0" }}>
+              Vernacular audio summary in English, Hindi, Telugu, Tamil, or Spanish.
             </p>
           </div>
         </div>
@@ -345,14 +347,14 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
               fontWeight: 600,
               padding: "3px 8px",
               borderRadius: "8px",
-              backgroundColor: isNativeSupported ? "#f0fdf4" : "#f8fafc",
-              color: isNativeSupported ? "#166534" : "#475569",
-              border: `1px solid ${isNativeSupported ? "#bbf7d0" : "#e2e8f0"}`,
+              backgroundColor: isNativeSupported ? "var(--surface-green)" : "var(--surface)",
+              color: isNativeSupported ? "var(--green)" : "var(--text-secondary)",
+              border: `1px solid ${isNativeSupported ? "var(--border-green)" : "var(--border)"}`,
             }}
           >
             {isNativeSupported
-              ? `🟢 Native Voice: ${activeVoiceName || "Detected"}`
-              : "⚡ Universal Audio Engine (Audible on all PCs)"}
+              ? `Native voice${detectedVoiceName ? `: ${detectedVoiceName}` : " ready"}`
+              : "Universal phonetic readout"}
           </span>
 
           <button
@@ -361,15 +363,15 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
             style={{
               fontSize: "11.5px",
               fontWeight: 600,
-              padding: "3px 10px",
+              padding: "4px 10px",
               borderRadius: "8px",
-              border: "1px solid #cbd5e1",
-              backgroundColor: showTranscript ? "#f1f5f9" : "#ffffff",
-              color: "#334155",
+              border: "1px solid var(--border)",
+              backgroundColor: showTranscript ? "var(--surface-alt)" : "var(--card-bg)",
+              color: "var(--text-primary)",
               cursor: "pointer",
             }}
           >
-            {showTranscript ? "Hide Text" : "View Spoken Text"}
+            {showTranscript ? "Hide Text" : "View Text"}
           </button>
         </div>
       </div>
@@ -382,14 +384,12 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
           justifyContent: "space-between",
           flexWrap: "wrap",
           gap: "10px",
-          borderTop: "1px solid #f1f5f9",
+          borderTop: "1px solid var(--border)",
           paddingTop: "12px",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-          <span
-            style={{ fontSize: "12px", fontWeight: 600, color: "#475569", marginRight: "2px" }}
-          >
+          <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginRight: "2px" }}>
             Language:
           </span>
           {languages.map((l) => {
@@ -399,16 +399,16 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
                 key={l.code}
                 type="button"
                 onClick={() => handleLanguageSelect(l.code)}
+                aria-pressed={isSelected}
                 style={{
                   fontSize: "12px",
                   fontWeight: 600,
                   padding: "4px 12px",
                   borderRadius: "16px",
-                  border: isSelected ? "1.5px solid #2563eb" : "1px solid #cbd5e1",
-                  backgroundColor: isSelected ? "#eff6ff" : "#f8fafc",
-                  color: isSelected ? "#1d4ed8" : "#475569",
+                  border: isSelected ? "1.5px solid var(--blue)" : "1px solid var(--border)",
+                  backgroundColor: isSelected ? "var(--blue-dim)" : "var(--surface)",
+                  color: isSelected ? "var(--blue)" : "var(--text-secondary)",
                   cursor: "pointer",
-                  transition: "all 0.15s ease",
                 }}
               >
                 {l.label}
@@ -417,10 +417,9 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
           })}
         </div>
 
-        {/* Script Mode Switcher (Native Script vs Romanized Phonetic) */}
         {!speechLang.startsWith("en") && (
           <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-            <span style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>Script:</span>
+            <span style={{ fontSize: "11px", color: "var(--text-secondary)", fontWeight: 600 }}>Script:</span>
             <button
               type="button"
               onClick={() => {
@@ -436,17 +435,15 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
               style={{
                 fontSize: "11px",
                 fontWeight: 600,
-                padding: "2px 8px",
+                padding: "3px 8px",
                 borderRadius: "6px",
-                border:
-                  effectiveMode === "phonetic" ? "1.5px solid #2563eb" : "1px solid #cbd5e1",
-                backgroundColor: effectiveMode === "phonetic" ? "#eff6ff" : "white",
-                color: effectiveMode === "phonetic" ? "#1d4ed8" : "#64748b",
+                border: effectiveMode === "phonetic" ? "1.5px solid var(--blue)" : "1px solid var(--border)",
+                backgroundColor: effectiveMode === "phonetic" ? "var(--blue-dim)" : "var(--card-bg)",
+                color: effectiveMode === "phonetic" ? "var(--blue)" : "var(--text-secondary)",
                 cursor: "pointer",
               }}
-              title="Uses Romanized characters for clear audio on systems without regional voice packs"
             >
-              Phonetic (Hinglish)
+              Phonetic
             </button>
             <button
               type="button"
@@ -463,14 +460,13 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
               style={{
                 fontSize: "11px",
                 fontWeight: 600,
-                padding: "2px 8px",
+                padding: "3px 8px",
                 borderRadius: "6px",
-                border: effectiveMode === "native" ? "1.5px solid #2563eb" : "1px solid #cbd5e1",
-                backgroundColor: effectiveMode === "native" ? "#eff6ff" : "white",
-                color: effectiveMode === "native" ? "#1d4ed8" : "#64748b",
+                border: effectiveMode === "native" ? "1.5px solid var(--blue)" : "1px solid var(--border)",
+                backgroundColor: effectiveMode === "native" ? "var(--blue-dim)" : "var(--card-bg)",
+                color: effectiveMode === "native" ? "var(--blue)" : "var(--text-secondary)",
                 cursor: "pointer",
               }}
-              title="Uses original Devanagari / Telugu / Tamil script"
             >
               Native Script
             </button>
@@ -482,12 +478,12 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
       {showTranscript && (
         <div
           style={{
-            backgroundColor: "#f8fafc",
-            border: "1px solid #e2e8f0",
+            backgroundColor: "var(--surface)",
+            border: "1px solid var(--border)",
             borderRadius: "10px",
             padding: "12px 14px",
             fontSize: "13px",
-            color: "#1e293b",
+            color: "var(--text-primary)",
             lineHeight: "1.6",
           }}
         >
@@ -503,7 +499,7 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
               style={{
                 fontSize: "11px",
                 fontWeight: 700,
-                color: "#475569",
+                color: "var(--text-secondary)",
                 textTransform: "uppercase",
               }}
             >
@@ -512,18 +508,20 @@ export default function VoiceReadout({ report }: VoiceReadoutProps) {
             <button
               type="button"
               onClick={() => {
-                navigator.clipboard.writeText(currentSummaryText);
+                void navigator.clipboard?.writeText(currentSummaryText);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
               }}
               style={{
-                fontSize: "11px",
-                color: "#2563eb",
+                fontSize: "11.5px",
+                color: "var(--blue)",
                 background: "none",
                 border: "none",
                 cursor: "pointer",
                 fontWeight: 600,
               }}
             >
-              📋 Copy
+              {copied ? "Copied ✓" : "Copy text"}
             </button>
           </div>
           <p style={{ margin: 0 }}>{currentSummaryText}</p>

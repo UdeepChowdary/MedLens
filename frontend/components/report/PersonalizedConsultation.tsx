@@ -1,7 +1,13 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { personalizeAnalysis, PersonalizeResponse } from "@/lib/api";
+import Link from "next/link";
+import {
+  personalizeAnalysis,
+  PersonalizeResponse,
+  getStoredGeminiApiKey,
+  setStoredGeminiApiKey,
+} from "@/lib/api";
 
 interface PersonalizedConsultationProps {
   analysisId: string;
@@ -20,44 +26,46 @@ export default function PersonalizedConsultation({
 }: PersonalizedConsultationProps) {
   const [allergies, setAllergies] = useState<string[]>([]);
   const [conditions, setConditions] = useState<string[]>([]);
-  const [geminiApiKey, setGeminiApiKey] = useState<string>("");
 
   const [personalization, setPersonalization] = useState<PersonalizeResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // In-line key entry for users who want to try BYOK right on the results page
   const [inlineKey, setInlineKey] = useState("");
   const [isSubmittingInlineKey, setIsSubmittingInlineKey] = useState(false);
   const [showInlineKeyInput, setShowInlineKeyInput] = useState(false);
 
-  // Load user profile & trigger analysis
   const fetchPersonalization = useCallback(async (keyOverride?: string) => {
     setIsLoading(true);
     setErrorMsg(null);
 
-    let currentAllergies: string[] = ["Penicillin", "Ibuprofen"];
-    let currentConditions: string[] = ["GERD / Acid Reflux"];
+    let currentAllergies: string[] = [];
+    let currentConditions: string[] = [];
     let currentKey = keyOverride !== undefined ? keyOverride : "";
 
     try {
       const storedAllergies = localStorage.getItem("medlens_user_allergies");
-      if (storedAllergies) currentAllergies = JSON.parse(storedAllergies);
+      if (storedAllergies) {
+        const parsed = JSON.parse(storedAllergies);
+        if (Array.isArray(parsed)) currentAllergies = parsed;
+      }
 
       const storedConditions = localStorage.getItem("medlens_user_conditions");
-      if (storedConditions) currentConditions = JSON.parse(storedConditions);
+      if (storedConditions) {
+        const parsed = JSON.parse(storedConditions);
+        if (Array.isArray(parsed)) currentConditions = parsed;
+      }
 
       if (keyOverride === undefined) {
-        const storedKey = localStorage.getItem("medlens_gemini_api_key");
+        const storedKey = getStoredGeminiApiKey();
         if (storedKey) currentKey = storedKey;
       }
     } catch {
-      // Fallback
+      // Storage read fallback
     }
 
     setAllergies(currentAllergies);
     setConditions(currentConditions);
-    setGeminiApiKey(currentKey);
 
     try {
       const { data, error } = await personalizeAnalysis({
@@ -84,7 +92,10 @@ export default function PersonalizedConsultation({
   }, [analysisId, productName, activeIngredients, dosages, manufacturer]);
 
   useEffect(() => {
-    fetchPersonalization();
+    const timer = setTimeout(() => {
+      void fetchPersonalization();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [fetchPersonalization]);
 
   const handleApplyInlineKey = async (e: React.FormEvent) => {
@@ -92,8 +103,7 @@ export default function PersonalizedConsultation({
     if (!inlineKey.trim()) return;
     setIsSubmittingInlineKey(true);
     try {
-      localStorage.setItem("medlens_gemini_api_key", inlineKey.trim());
-      setGeminiApiKey(inlineKey.trim());
+      setStoredGeminiApiKey(inlineKey);
       await fetchPersonalization(inlineKey.trim());
       setShowInlineKeyInput(false);
       setInlineKey("");
@@ -106,105 +116,96 @@ export default function PersonalizedConsultation({
     switch (rating) {
       case "safe":
         return {
-          bg: "#ecfdf5",
-          border: "#a7f3d0",
-          color: "#059669",
-          label: "SAFE FOR YOUR PROFILE",
+          bg: "var(--surface-green)",
+          border: "var(--border-green)",
+          color: "var(--green)",
+          label: "NO CONFLICTS DETECTED",
           icon: "✓",
         };
       case "caution":
         return {
-          bg: "#fffbeb",
-          border: "#fde68a",
-          color: "#d97706",
+          bg: "var(--surface-amber)",
+          border: "var(--border-amber)",
+          color: "var(--amber)",
           label: "CLINICAL CAUTION ADVISED",
           icon: "⚠",
         };
       case "high_risk":
       case "contraindicated":
         return {
-          bg: "#fef2f2",
-          border: "#fecaca",
-          color: "#dc2626",
+          bg: "var(--red-dim)",
+          border: "var(--border-red)",
+          color: "var(--red)",
           label: "CONTRAINDICATED / HIGH RISK",
           icon: "✕",
         };
       default:
         return {
-          bg: "#f1f5f9",
-          border: "#cbd5e1",
-          color: "#475569",
-          label: "ANALYSIS PENDING",
+          bg: "var(--surface-alt)",
+          border: "var(--border)",
+          color: "var(--text-secondary)",
+          label: "REVIEW NEEDED",
           icon: "ℹ",
         };
     }
   };
 
   return (
-    <div style={{
-      backgroundColor: "white",
-      border: "1px solid var(--border)",
-      borderRadius: "16px",
-      padding: "28px",
-      marginBottom: "24px",
-      boxShadow: "0 2px 8px rgba(0,0,0,0.04)"
-    }}>
+    <div
+      style={{
+        backgroundColor: "var(--card-bg)",
+        border: "1px solid var(--border)",
+        borderRadius: "16px",
+        padding: "24px",
+        marginBottom: "24px",
+        boxShadow: "var(--shadow-sm)",
+      }}
+    >
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "4px" }}>
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "4px" }}>
             <h2 style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
-              Personalized Health Consultation
+              Personalized Health Check
             </h2>
-            {personalization?.is_ai_enhanced ? (
-              <span style={{
+            <span
+              style={{
                 fontSize: "12px",
                 fontWeight: 600,
                 padding: "3px 10px",
                 borderRadius: "12px",
-                background: "linear-gradient(135deg, #eff6ff 0%, #f3e8ff 100%)",
-                color: "#7c3aed",
-                border: "1px solid #ddd6fe",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px"
-              }}>
-                <span>✨</span>
-                <span>{personalization.model_name || "Google Gemini AI"}</span>
-              </span>
-            ) : (
-              <span style={{
-                fontSize: "12px",
-                fontWeight: 600,
-                padding: "3px 10px",
-                borderRadius: "12px",
-                backgroundColor: "#f1f5f9",
-                color: "#475569",
-                border: "1px solid #e2e8f0"
-              }}>
-                Pharmacopeia Monograph Rules
-              </span>
-            )}
+                backgroundColor: personalization?.is_ai_enhanced ? "var(--blue-dim)" : "var(--surface-alt)",
+                color: personalization?.is_ai_enhanced ? "var(--blue)" : "var(--text-secondary)",
+                border: `1px solid ${personalization?.is_ai_enhanced ? "var(--blue-border)" : "var(--border)"}`,
+              }}
+            >
+              {personalization?.is_ai_enhanced ? personalization.model_name || "Gemini AI Enhanced" : "Pharmacopeia Rules"}
+            </span>
           </div>
           <p style={{ fontSize: "14px", color: "var(--text-secondary)", margin: 0 }}>
-            Evaluation tailored to your documented allergies ({allergies.length}) and active conditions ({conditions.length}).
+            Checked against your profile ({allergies.length} {allergies.length === 1 ? "allergy" : "allergies"}, {conditions.length} {conditions.length === 1 ? "condition" : "conditions"}).{" "}
+            <Link href="/dashboard/profile" style={{ color: "var(--blue)", fontWeight: 600, textDecoration: "none" }}>
+              Update profile →
+            </Link>
           </p>
         </div>
 
         {personalization && (
-          <div style={{
-            padding: "8px 16px",
-            borderRadius: "10px",
-            fontSize: "13px",
-            fontWeight: 700,
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            backgroundColor: getSafetyBadge(personalization.overall_safety_rating).bg,
-            border: `1px solid ${getSafetyBadge(personalization.overall_safety_rating).border}`,
-            color: getSafetyBadge(personalization.overall_safety_rating).color,
-            letterSpacing: "0.03em"
-          }}>
+          <div
+            style={{
+              padding: "8px 14px",
+              borderRadius: "10px",
+              fontSize: "12.5px",
+              fontWeight: 700,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              backgroundColor: getSafetyBadge(personalization.overall_safety_rating).bg,
+              border: `1px solid ${getSafetyBadge(personalization.overall_safety_rating).border}`,
+              color: getSafetyBadge(personalization.overall_safety_rating).color,
+              letterSpacing: "0.03em",
+            }}
+          >
             <span>{getSafetyBadge(personalization.overall_safety_rating).icon}</span>
             <span>{getSafetyBadge(personalization.overall_safety_rating).label}</span>
           </div>
@@ -212,54 +213,65 @@ export default function PersonalizedConsultation({
       </div>
 
       {isLoading ? (
-        <div style={{ padding: "32px", textAlign: "center", color: "var(--text-secondary)", fontSize: "14px" }}>
-          <div style={{
-            display: "inline-block",
-            width: "28px",
-            height: "28px",
-            border: "3px solid #e2e8f0",
-            borderTopColor: "var(--blue)",
-            borderRadius: "50%",
-            animation: "spin 1s linear infinite",
-            marginBottom: "10px"
-          }}></div>
-          <div>Synthesizing personalized health consultation...</div>
+        <div style={{ padding: "28px", textAlign: "center", color: "var(--text-secondary)", fontSize: "14px" }}>
+          <div
+            style={{
+              display: "inline-block",
+              width: "26px",
+              height: "26px",
+              border: "3px solid var(--border)",
+              borderTopColor: "var(--blue)",
+              borderRadius: "50%",
+              animation: "spin 1s linear infinite",
+              marginBottom: "10px",
+            }}
+          />
+          <div>Checking allergies &amp; health conditions...</div>
         </div>
       ) : errorMsg ? (
-        <div style={{ padding: "16px", backgroundColor: "#fef2f2", color: "#dc2626", borderRadius: "8px", fontSize: "14px" }}>
+        <div role="alert" style={{ padding: "14px 16px", backgroundColor: "var(--red-dim)", color: "var(--red)", border: "1px solid var(--border-red)", borderRadius: "10px", fontSize: "14px" }}>
           {errorMsg}
         </div>
       ) : personalization ? (
         <div>
-          {/* Executive Summary */}
-          <div style={{
-            padding: "16px 20px",
-            backgroundColor: "#f8fafc",
-            borderRadius: "10px",
-            borderLeft: "4px solid var(--blue)",
-            marginBottom: "24px",
-            fontSize: "14.5px",
-            lineHeight: "1.6",
-            color: "var(--text-primary)"
-          }}>
+          {/* Executive Summary (full border card, no left accent stripe) */}
+          <div
+            style={{
+              padding: "16px 18px",
+              backgroundColor: "var(--surface)",
+              borderRadius: "10px",
+              border: "1px solid var(--border)",
+              marginBottom: "20px",
+              fontSize: "14.5px",
+              lineHeight: "1.6",
+              color: "var(--text-primary)",
+            }}
+          >
             {personalization.executive_summary}
           </div>
 
           {/* 2-Column Grid: Allergies & Conditions */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px", marginBottom: "24px" }} className="mobile-col">
+          <div className="mobile-col" style={{ marginBottom: "20px" }}>
             {/* Allergies Column */}
-            <div style={{ border: "1px solid var(--border)", borderRadius: "12px", padding: "18px" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
+            <div style={{ border: "1px solid var(--border)", borderRadius: "12px", padding: "18px", backgroundColor: "var(--surface)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px", marginBottom: "12px" }}>
                 <h3 style={{ fontSize: "15px", fontWeight: 600, color: "var(--text-primary)", margin: 0 }}>
-                  Allergy & Excipient Check
+                  Allergy Check
                 </h3>
                 <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                  {allergies.join(", ") || "None documented"}
+                  {allergies.join(", ") || "None saved"}
                 </span>
               </div>
 
-              {personalization.allergy_matches.length === 0 ? (
-                <div style={{ fontSize: "13px", color: "#059669", backgroundColor: "#ecfdf5", padding: "10px", borderRadius: "6px" }}>
+              {allergies.length === 0 ? (
+                <div style={{ fontSize: "13px", color: "var(--text-secondary)", backgroundColor: "var(--card-bg)", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border)" }}>
+                  No allergies saved in your profile yet.{" "}
+                  <Link href="/dashboard/profile" style={{ color: "var(--blue)", fontWeight: 600, textDecoration: "none" }}>
+                    Add allergies
+                  </Link>
+                </div>
+              ) : personalization.allergy_matches.length === 0 ? (
+                <div style={{ fontSize: "13px", color: "var(--green)", backgroundColor: "var(--surface-green)", border: "1px solid var(--border-green)", padding: "10px 12px", borderRadius: "8px" }}>
                   ✓ No documented allergies conflict with this formulation.
                 </div>
               ) : (
@@ -267,29 +279,34 @@ export default function PersonalizedConsultation({
                   {personalization.allergy_matches.map((item, idx) => {
                     const isAlert = item.severity === "high" || item.severity === "moderate";
                     return (
-                      <div key={idx} style={{
-                        padding: "10px 12px",
-                        borderRadius: "8px",
-                        backgroundColor: isAlert ? "#fef2f2" : "#f8fafc",
-                        border: `1px solid ${isAlert ? "#fecaca" : "#e2e8f0"}`,
-                        fontSize: "13px"
-                      }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
-                          <span style={{ fontWeight: 600, color: isAlert ? "#dc2626" : "var(--text-primary)" }}>
+                      <div
+                        key={idx}
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: "8px",
+                          backgroundColor: isAlert ? "var(--red-dim)" : "var(--card-bg)",
+                          border: `1px solid ${isAlert ? "var(--border-red)" : "var(--border)"}`,
+                          fontSize: "13px",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", marginBottom: "4px" }}>
+                          <span style={{ fontWeight: 600, color: isAlert ? "var(--red)" : "var(--text-primary)" }}>
                             {item.allergen}
                           </span>
-                          <span style={{
-                            fontSize: "11px",
-                            fontWeight: 600,
-                            padding: "2px 6px",
-                            borderRadius: "4px",
-                            backgroundColor: isAlert ? "#fee2e2" : "#e2e8f0",
-                            color: isAlert ? "#b91c1c" : "#475569"
-                          }}>
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 600,
+                              padding: "2px 6px",
+                              borderRadius: "4px",
+                              backgroundColor: isAlert ? "var(--card-bg)" : "var(--surface-alt)",
+                              color: isAlert ? "var(--red)" : "var(--text-secondary)",
+                            }}
+                          >
                             {item.reaction_type}
                           </span>
                         </div>
-                        <p style={{ margin: 0, color: isAlert ? "#991b1b" : "var(--text-secondary)", lineHeight: "1.4" }}>
+                        <p style={{ margin: 0, color: "var(--text-secondary)", lineHeight: "1.45" }}>
                           {item.explanation}
                         </p>
                       </div>
@@ -300,67 +317,68 @@ export default function PersonalizedConsultation({
             </div>
 
             {/* Conditions Column */}
-            <div style={{ border: "1px solid var(--border)", borderRadius: "12px", padding: "18px" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
+            <div style={{ border: "1px solid var(--border)", borderRadius: "12px", padding: "18px", backgroundColor: "var(--surface)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px", marginBottom: "12px" }}>
                 <h3 style={{ fontSize: "15px", fontWeight: 600, color: "var(--text-primary)", margin: 0 }}>
-                  Pre-Existing Condition Compatibility
+                  Condition Compatibility
                 </h3>
                 <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                  {conditions.join(", ") || "None documented"}
+                  {conditions.join(", ") || "None saved"}
                 </span>
               </div>
 
               {personalization.condition_matches.length === 0 ? (
-                <div style={{ fontSize: "13px", color: "var(--text-secondary)", backgroundColor: "#f8fafc", padding: "10px", borderRadius: "6px" }}>
-                  No pre-existing conditions documented in profile.
+                <div style={{ fontSize: "13px", color: "var(--text-secondary)", backgroundColor: "var(--card-bg)", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border)" }}>
+                  {conditions.length === 0 ? (
+                    <>
+                      No medical conditions saved yet.{" "}
+                      <Link href="/dashboard/profile" style={{ color: "var(--blue)", fontWeight: 600, textDecoration: "none" }}>
+                        Add conditions
+                      </Link>
+                    </>
+                  ) : (
+                    "No condition-specific conflicts flagged."
+                  )}
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                   {personalization.condition_matches.map((item, idx) => {
-                    let badgeBg = "#f1f5f9";
-                    let badgeColor = "#475569";
+                    let badgeBg = "var(--surface-alt)";
+                    let badgeColor = "var(--text-secondary)";
                     let badgeLabel: string = item.compatibility;
 
                     if (item.compatibility === "beneficial") {
-                      badgeBg = "#ecfdf5";
-                      badgeColor = "#059669";
-                      badgeLabel = "Therapeutically Indicated";
+                      badgeBg = "var(--surface-green)";
+                      badgeColor = "var(--green)";
+                      badgeLabel = "Compatible";
                     } else if (item.compatibility === "caution") {
-                      badgeBg = "#fffbeb";
-                      badgeColor = "#d97706";
+                      badgeBg = "var(--surface-amber)";
+                      badgeColor = "var(--amber)";
                       badgeLabel = "Caution Advised";
                     } else if (item.compatibility === "contraindicated") {
-                      badgeBg = "#fef2f2";
-                      badgeColor = "#dc2626";
+                      badgeBg = "var(--red-dim)";
+                      badgeColor = "var(--red)";
                       badgeLabel = "Contraindicated";
                     }
 
                     return (
-                      <div key={idx} style={{
-                        padding: "10px 12px",
-                        borderRadius: "8px",
-                        backgroundColor: "#f8fafc",
-                        border: "1px solid #e2e8f0",
-                        fontSize: "13px"
-                      }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                          <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>
-                            {item.condition}
-                          </span>
-                          <span style={{
-                            fontSize: "11px",
-                            fontWeight: 600,
-                            padding: "2px 8px",
-                            borderRadius: "4px",
-                            backgroundColor: badgeBg,
-                            color: badgeColor
-                          }}>
+                      <div
+                        key={idx}
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: "8px",
+                          backgroundColor: "var(--card-bg)",
+                          border: "1px solid var(--border)",
+                          fontSize: "13px",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                          <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{item.condition}</span>
+                          <span style={{ fontSize: "11px", fontWeight: 600, padding: "2px 8px", borderRadius: "4px", backgroundColor: badgeBg, color: badgeColor }}>
                             {badgeLabel}
                           </span>
                         </div>
-                        <p style={{ margin: 0, color: "var(--text-secondary)", lineHeight: "1.4" }}>
-                          {item.clinical_note}
-                        </p>
+                        <p style={{ margin: 0, color: "var(--text-secondary)", lineHeight: "1.45" }}>{item.clinical_note}</p>
                       </div>
                     );
                   })}
@@ -371,31 +389,26 @@ export default function PersonalizedConsultation({
 
           {/* Dosage & Timing Advisory */}
           {personalization.tailored_dosage_advice && (
-            <div style={{
-              backgroundColor: "#f0fdf4",
-              border: "1px solid #bbf7d0",
-              borderRadius: "10px",
-              padding: "14px 18px",
-              marginBottom: "20px",
-              display: "flex",
-              alignItems: "center",
-              gap: "12px",
-              fontSize: "13.5px",
-              color: "#166534"
-            }}>
-              <span style={{ fontSize: "18px" }}>⏱</span>
-              <div>
-                <strong>Tailored Timing & Adherence Advice:</strong> {personalization.tailored_dosage_advice}
-              </div>
+            <div
+              style={{
+                backgroundColor: "var(--surface-green)",
+                border: "1px solid var(--border-green)",
+                borderRadius: "10px",
+                padding: "14px 18px",
+                marginBottom: "20px",
+                fontSize: "13.5px",
+                color: "var(--green)",
+              }}
+            >
+              <strong>Timing &amp; Adherence Note:</strong> {personalization.tailored_dosage_advice}
             </div>
           )}
 
           {/* Precautions & Doctor Questions */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px", marginBottom: "20px" }} className="mobile-col">
-            {/* Precautions */}
+          <div className="mobile-col" style={{ marginBottom: "16px" }}>
             <div>
               <h4 style={{ fontSize: "13.5px", fontWeight: 600, color: "var(--text-primary)", marginBottom: "8px" }}>
-                Patient-Specific Precautions
+                Key Precautions
               </h4>
               <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px", color: "var(--text-secondary)", lineHeight: "1.6" }}>
                 {personalization.personalized_precautions.map((prec, i) => (
@@ -404,10 +417,9 @@ export default function PersonalizedConsultation({
               </ul>
             </div>
 
-            {/* Doctor Questions */}
             <div>
               <h4 style={{ fontSize: "13.5px", fontWeight: 600, color: "var(--text-primary)", marginBottom: "8px" }}>
-                Questions for Your Attending Physician
+                Questions to Ask Your Doctor
               </h4>
               <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "13px", color: "var(--text-secondary)", lineHeight: "1.6" }}>
                 {personalization.questions_for_doctor.map((q, i) => (
@@ -417,88 +429,90 @@ export default function PersonalizedConsultation({
             </div>
           </div>
 
-          {/* Bring Your Own Key Banner (if not already using Gemini) */}
+          {/* Optional BYOK Gemini Banner */}
           {!personalization.is_ai_enhanced && (
-            <div style={{
-              backgroundColor: "#faf5ff",
-              border: "1px dashed #d8b4fe",
-              borderRadius: "10px",
-              padding: "16px 20px",
-              marginTop: "20px",
-              fontSize: "13px",
-              color: "#581c87"
-            }}>
+            <div
+              style={{
+                backgroundColor: "var(--surface)",
+                border: "1px dashed var(--border)",
+                borderRadius: "10px",
+                padding: "14px 18px",
+                marginTop: "16px",
+                fontSize: "13px",
+                color: "var(--text-secondary)",
+              }}
+            >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
                 <div>
-                  <strong>✨ Unlock AI Clinical Consultation (Optional — Bring Your Own Key):</strong>
-                  <p style={{ margin: "2px 0 0 0", color: "#6b21a8" }}>
-                    Paste your personal Gemini API key to receive deep neural pharmacology cross-reactivity and contraindication reasoning.
-                  </p>
+                  <strong style={{ color: "var(--text-primary)" }}>Want deeper AI cross-reactivity analysis?</strong>{" "}
+                  Connect your optional Gemini API key in your browser.
                 </div>
-                {!showInlineKeyInput ? (
+                {!showInlineKeyInput && (
                   <button
                     type="button"
                     onClick={() => setShowInlineKeyInput(true)}
                     style={{
-                      backgroundColor: "#7e22ce",
-                      color: "white",
+                      backgroundColor: "var(--blue)",
+                      color: "#ffffff",
                       border: "none",
-                      padding: "8px 16px",
-                      borderRadius: "6px",
+                      padding: "8px 14px",
+                      borderRadius: "8px",
                       fontWeight: 600,
                       cursor: "pointer",
-                      fontSize: "13px"
+                      fontSize: "12.5px",
                     }}
                   >
-                    Enter Gemini Key
+                    Connect Gemini Key
                   </button>
-                ) : null}
+                )}
               </div>
 
               {showInlineKeyInput && (
-                <form onSubmit={handleApplyInlineKey} style={{ marginTop: "14px", display: "flex", gap: "8px", alignItems: "center" }}>
+                <form onSubmit={(e) => void handleApplyInlineKey(e)} style={{ marginTop: "12px", display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
                   <input
                     type="password"
+                    aria-label="Google Gemini API Key"
                     placeholder="Enter Gemini API Key"
                     value={inlineKey}
                     onChange={(e) => setInlineKey(e.target.value)}
                     style={{
-                      flex: 1,
+                      flex: "1 1 220px",
                       padding: "8px 12px",
-                      borderRadius: "6px",
-                      border: "1px solid #c084fc",
+                      borderRadius: "8px",
+                      border: "1px solid var(--border)",
+                      backgroundColor: "var(--input-bg)",
+                      color: "var(--text-primary)",
                       fontSize: "13px",
-                      fontFamily: "monospace",
-                      outline: "none"
+                      fontFamily: "var(--font-mono)",
                     }}
                   />
                   <button
                     type="submit"
                     disabled={isSubmittingInlineKey || !inlineKey.trim()}
                     style={{
-                      backgroundColor: "#7e22ce",
-                      color: "white",
+                      backgroundColor: "var(--blue)",
+                      color: "#ffffff",
                       border: "none",
                       padding: "8px 16px",
-                      borderRadius: "6px",
+                      borderRadius: "8px",
                       fontWeight: 600,
                       cursor: isSubmittingInlineKey || !inlineKey.trim() ? "not-allowed" : "pointer",
-                      fontSize: "13px"
+                      fontSize: "13px",
                     }}
                   >
-                    {isSubmittingInlineKey ? "Analyzing..." : "Analyze with Gemini"}
+                    {isSubmittingInlineKey ? "Analyzing..." : "Analyze"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowInlineKeyInput(false)}
                     style={{
                       backgroundColor: "transparent",
-                      color: "#6b21a8",
-                      border: "1px solid #d8b4fe",
+                      color: "var(--text-secondary)",
+                      border: "1px solid var(--border)",
                       padding: "8px 12px",
-                      borderRadius: "6px",
+                      borderRadius: "8px",
                       cursor: "pointer",
-                      fontSize: "13px"
+                      fontSize: "13px",
                     }}
                   >
                     Cancel
@@ -508,7 +522,7 @@ export default function PersonalizedConsultation({
             </div>
           )}
 
-          <div style={{ marginTop: "16px", fontSize: "11px", color: "var(--text-secondary)", fontStyle: "italic" }}>
+          <div style={{ marginTop: "14px", fontSize: "11.5px", color: "var(--text-muted)", fontStyle: "italic" }}>
             {personalization.disclaimer}
           </div>
         </div>

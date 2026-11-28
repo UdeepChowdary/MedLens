@@ -20,25 +20,25 @@ export const PIPELINE_STAGES: PipelineStage[] = [
   {
     id: "ocr",
     label: "Packaging Text OCR Extraction",
-    detail: "Executing pluggable OCR dispatcher for typography & composition panel",
+    detail: "Reading medicine brand name, active salts, and strength panel",
     icon: IcoFile,
   },
   {
     id: "normalize",
     label: "Chemical Salt & INN Normalization",
-    detail: "Mapping detected pharmaceutical salts to 3-tier canonical INN registry",
+    detail: "Mapping detected pharmaceutical salts to canonical INN registry",
     icon: IcoBrain,
   },
   {
     id: "verify",
     label: "Pharmacopeial & Monograph Grounding",
-    detail: "Cross-referencing openFDA labels, PubChem CIDs & Indian Pharmacopoeia standards",
+    detail: "Cross-referencing openFDA labels, PubChem CIDs & Indian Pharmacopoeia",
     icon: IcoShield,
   },
   {
     id: "report",
     label: "Verification Report Generation",
-    detail: "Computing multidimensional confidence dimensions & audit trail",
+    detail: "Compiling confidence breakdown, safety checks, and audit trail",
     icon: IcoCheck,
   },
 ];
@@ -50,6 +50,7 @@ interface ProcessingPulseProps {
   isCompleted?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  onCancel?: () => void;
 }
 
 export default function ProcessingPulse({
@@ -59,7 +60,10 @@ export default function ProcessingPulse({
   isCompleted = false,
   error = null,
   onRetry,
+  onCancel,
 }: ProcessingPulseProps) {
+  const clampedScale = Math.max(0, Math.min(1, progressPercent / 100));
+
   return (
     <div
       style={{
@@ -68,9 +72,9 @@ export default function ProcessingPulse({
         margin: "0 auto",
         padding: "32px",
         borderRadius: "16px",
-        backgroundColor: "white",
-        boxShadow: "0 20px 25px -5px rgba(37, 99, 235, 0.05), 0 8px 10px -6px rgba(37, 99, 235, 0.05)",
-        border: "1px solid #e2e8f0",
+        backgroundColor: "var(--card-bg)",
+        boxShadow: "var(--shadow-md)",
+        border: "1px solid var(--border)",
       }}
     >
       {/* Top Status Icon & Pulse */}
@@ -82,7 +86,7 @@ export default function ProcessingPulse({
                 position: "absolute",
                 inset: 0,
                 borderRadius: "50%",
-                backgroundColor: "rgba(37, 99, 235, 0.2)",
+                backgroundColor: "var(--blue-dim)",
                 animation: "ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite",
               }}
             />
@@ -90,19 +94,18 @@ export default function ProcessingPulse({
           <div
             style={{
               position: "relative",
-              backgroundColor: error ? "#dc2626" : isCompleted ? "#10b981" : "var(--blue, #2563eb)",
+              backgroundColor: error ? "var(--red)" : isCompleted ? "var(--green-bright)" : "var(--blue)",
               padding: "16px",
               borderRadius: "50%",
-              boxShadow: error
-                ? "0 10px 15px -3px rgba(220, 38, 38, 0.4)"
-                : isCompleted
-                ? "0 10px 15px -3px rgba(16, 185, 129, 0.4)"
-                : "0 10px 15px -3px rgba(37, 99, 235, 0.4)",
-              transition: "all 400ms ease",
+              boxShadow: "var(--shadow-md)",
+              transition: "background-color 300ms ease",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
             }}
           >
             {error ? (
-              <IcoX size={32} />
+              <IcoX size={32} color="#ffffff" />
             ) : isCompleted ? (
               <IcoCheck size={32} color="#ffffff" />
             ) : (
@@ -117,56 +120,58 @@ export default function ProcessingPulse({
         <h3
           style={{
             fontSize: "20px",
-            fontWeight: "bold",
-            color: error ? "#dc2626" : "var(--text-primary, #0f172a)",
+            fontWeight: 700,
+            color: error ? "var(--red)" : "var(--text-primary)",
             marginBottom: "6px",
           }}
         >
           {error
-            ? "Analysis Pipeline Interrupted"
+            ? "Analysis Interrupted"
             : isCompleted
-            ? "Verification Report Ready!"
+            ? "Verification Report Ready"
             : "Analyzing Medicine Composition..."}
         </h3>
-        <p style={{ fontSize: "14px", color: "var(--text-secondary, #64748b)" }}>
+        <p style={{ fontSize: "14px", color: "var(--text-secondary)" }}>
           {error
-            ? "An error occurred during verification. Review the diagnosis below."
-            : stageMessage || "Deterministic extraction and verification in progress"}
+            ? "Review the diagnostic message below and try again."
+            : stageMessage || "Extraction and pharmacopeia verification in progress"}
         </p>
       </div>
 
-      {/* Overall Progress Bar */}
+      {/* Overall Progress Bar (composited transform scaleX) */}
       {!error && (
-        <div style={{ marginBottom: "28px" }}>
+        <div style={{ marginBottom: "24px" }}>
           <div
             style={{
               display: "flex",
               justifyContent: "space-between",
               fontSize: "12px",
               fontWeight: 600,
-              color: "var(--text-secondary, #64748b)",
+              color: "var(--text-secondary)",
               marginBottom: "8px",
             }}
           >
-            <span>Pipeline Progress</span>
-            <span>{Math.min(100, Math.round(progressPercent))}%</span>
+            <span>Verification Progress</span>
+            <span style={{ fontFamily: "var(--font-mono)" }}>{Math.min(100, Math.round(progressPercent))}%</span>
           </div>
           <div
             style={{
               width: "100%",
               height: "8px",
-              backgroundColor: "#f1f5f9",
+              backgroundColor: "var(--surface-alt)",
               borderRadius: "9999px",
               overflow: "hidden",
             }}
           >
             <div
               style={{
-                width: `${Math.min(100, progressPercent)}%`,
+                width: "100%",
                 height: "100%",
-                backgroundColor: isCompleted ? "#10b981" : "var(--blue, #2563eb)",
+                transform: `scaleX(${clampedScale})`,
+                transformOrigin: "left center",
+                backgroundColor: isCompleted ? "var(--green-bright)" : "var(--blue)",
                 borderRadius: "9999px",
-                transition: "width 400ms ease, background-color 400ms ease",
+                transition: "transform 400ms cubic-bezier(0.16, 1, 0.3, 1), background-color 300ms ease",
               }}
             />
           </div>
@@ -176,13 +181,14 @@ export default function ProcessingPulse({
       {/* Error Card */}
       {error && (
         <div
+          role="alert"
           style={{
             marginBottom: "24px",
             padding: "16px",
-            backgroundColor: "#fef2f2",
-            border: "1px solid #fecaca",
-            borderRadius: "8px",
-            color: "#991b1b",
+            backgroundColor: "var(--red-dim)",
+            border: "1px solid var(--border-red)",
+            borderRadius: "10px",
+            color: "var(--red)",
             fontSize: "14px",
             lineHeight: 1.5,
           }}
@@ -197,14 +203,14 @@ export default function ProcessingPulse({
                   padding: "8px 16px",
                   fontSize: "13px",
                   fontWeight: 600,
-                  backgroundColor: "#dc2626",
+                  backgroundColor: "var(--red)",
                   color: "#ffffff",
                   border: "none",
-                  borderRadius: "6px",
+                  borderRadius: "8px",
                   cursor: "pointer",
                 }}
               >
-                Scan Another Image
+                Try Another Scan
               </button>
             </div>
           )}
@@ -212,16 +218,16 @@ export default function ProcessingPulse({
       )}
 
       {/* Pipeline Stage List */}
-      <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
         {PIPELINE_STAGES.map((stage, index) => {
           const isPast = isCompleted || index < currentStageIndex;
           const isCurrent = !isCompleted && index === currentStageIndex;
           const isPending = !isCompleted && index > currentStageIndex;
           const Icon = stage.icon;
 
-          let iconColor = "#94a3b8";
-          if (isPast) iconColor = "#10b981";
-          else if (isCurrent) iconColor = "var(--blue, #2563eb)";
+          let iconColor = "var(--text-muted)";
+          if (isPast) iconColor = "var(--green)";
+          else if (isCurrent) iconColor = "var(--blue)";
 
           return (
             <div
@@ -229,27 +235,26 @@ export default function ProcessingPulse({
               style={{
                 display: "flex",
                 alignItems: "flex-start",
-                gap: "16px",
+                gap: "14px",
                 opacity: isPending ? 0.45 : 1,
                 transition: "opacity 300ms ease",
               }}
             >
               <div
                 style={{
-                  width: "36px",
-                  height: "36px",
+                  width: "34px",
+                  height: "34px",
                   borderRadius: "50%",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                   border: "2px solid",
-                  borderColor: isPast ? "#10b981" : isCurrent ? "var(--blue, #2563eb)" : "#cbd5e1",
-                  backgroundColor: isPast ? "#ecfdf5" : isCurrent ? "#eff6ff" : "transparent",
+                  borderColor: isPast ? "var(--green)" : isCurrent ? "var(--blue)" : "var(--border)",
+                  backgroundColor: isPast ? "var(--surface-green)" : isCurrent ? "var(--blue-dim)" : "transparent",
                   flexShrink: 0,
-                  transition: "all 300ms ease",
                 }}
               >
-                {isPast ? <IcoCheck size={18} color="#10b981" /> : <Icon size={18} color={iconColor} />}
+                {isPast ? <IcoCheck size={17} color="var(--green)" /> : <Icon size={17} color={iconColor} />}
               </div>
 
               <div style={{ flex: 1 }}>
@@ -257,47 +262,40 @@ export default function ProcessingPulse({
                   style={{
                     fontSize: "14px",
                     fontWeight: isCurrent ? 600 : 500,
-                    color: isPast
-                      ? "#0f172a"
-                      : isCurrent
-                      ? "var(--blue, #2563eb)"
-                      : "var(--text-secondary, #64748b)",
+                    color: isPast ? "var(--text-primary)" : isCurrent ? "var(--blue)" : "var(--text-secondary)",
                     marginBottom: "2px",
                   }}
                 >
                   {stage.label}
                 </p>
-                <p style={{ fontSize: "12px", color: "var(--text-muted, #94a3b8)", lineHeight: 1.4 }}>
-                  {stage.detail}
-                </p>
-
-                {isCurrent && !error && (
-                  <div
-                    style={{
-                      width: "100%",
-                      height: "3px",
-                      backgroundColor: "#eff6ff",
-                      borderRadius: "2px",
-                      overflow: "hidden",
-                      marginTop: "6px",
-                    }}
-                  >
-                    <div
-                      style={{
-                        height: "100%",
-                        backgroundColor: "var(--blue, #2563eb)",
-                        borderRadius: "2px",
-                        animation: "pulse 1s infinite",
-                        width: "100%",
-                      }}
-                    />
-                  </div>
-                )}
+                <p style={{ fontSize: "12px", color: "var(--text-muted)", lineHeight: 1.4 }}>{stage.detail}</p>
               </div>
             </div>
           );
         })}
       </div>
+
+      {/* Cancel Action during live processing */}
+      {!error && !isCompleted && onCancel && (
+        <div style={{ marginTop: "24px", display: "flex", justifyContent: "center" }}>
+          <button
+            type="button"
+            onClick={onCancel}
+            style={{
+              padding: "8px 18px",
+              borderRadius: "8px",
+              border: "1px solid var(--border)",
+              backgroundColor: "var(--surface)",
+              color: "var(--text-secondary)",
+              fontSize: "13px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Cancel Scan
+          </button>
+        </div>
+      )}
     </div>
   );
 }

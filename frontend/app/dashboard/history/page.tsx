@@ -1,17 +1,20 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { IcoScan, IcoArrow, IcoShield } from "@/components/Icons";
-import { getAnalyses, AnalysisSummary } from "@/lib/api";
+import { IcoScan, IcoArrow } from "@/components/Icons";
+import { getAnalyses, deleteAnalysis, AnalysisSummary } from "@/lib/api";
 
 export default function HistoryPage() {
   const [scans, setScans] = useState<AnalysisSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const fetchHistory = async () => {
+  const fetchHistory = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
     const { data, error } = await getAnalyses(50);
@@ -21,11 +24,28 @@ export default function HistoryPage() {
       setScans(data);
     }
     setIsLoading(false);
-  };
+  }, []);
 
   useEffect(() => {
-    fetchHistory();
-  }, []);
+    const timer = setTimeout(() => {
+      void fetchHistory();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchHistory]);
+
+  const handleDeleteScan = async (analysisId: string) => {
+    setDeletingId(analysisId);
+    setDeleteError(null);
+    const { error } = await deleteAnalysis(analysisId);
+    if (error) {
+      setDeleteError(error.message || "Failed to delete scan record.");
+      setConfirmDeleteId(null);
+    } else {
+      setScans((prev) => prev.filter((scan) => scan.analysis_id !== analysisId));
+      setConfirmDeleteId(null);
+    }
+    setDeletingId(null);
+  };
 
   const filteredScans = scans.filter((scan) => {
     const q = searchQuery.toLowerCase().trim();
@@ -38,22 +58,22 @@ export default function HistoryPage() {
   const getStatusBadge = (status: string) => {
     switch (status.toLowerCase()) {
       case "verified":
-        return { label: "Verified", bg: "var(--surface-green)", text: "var(--green)" };
+        return { label: "Verified", bg: "var(--surface-green)", text: "var(--green)", border: "var(--border-green)" };
       case "partially_verified":
-        return { label: "Partially Verified", bg: "var(--surface-blue)", text: "var(--blue)" };
+        return { label: "Partially Verified", bg: "var(--surface-blue)", text: "var(--blue)", border: "var(--blue-border)" };
       case "needs_confirmation":
-        return { label: "Needs Confirmation", bg: "var(--surface-amber)", text: "var(--amber)" };
+        return { label: "Needs Confirmation", bg: "var(--surface-amber)", text: "var(--amber)", border: "var(--border-amber)" };
       case "unable_to_verify":
       default:
-        return { label: "Unverified", bg: "var(--surface-alt)", text: "var(--text-muted)" };
+        return { label: "Unverified", bg: "var(--surface-alt)", text: "var(--text-secondary)", border: "var(--border)" };
     }
   };
 
   return (
-    <div style={{ padding: "32px", maxWidth: "1000px", margin: "0 auto" }}>
+    <div style={{ padding: "32px 24px", maxWidth: "1000px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "24px", flexWrap: "wrap", gap: "16px" }}>
         <div>
-          <h1 style={{ fontSize: "28px", fontWeight: "bold", color: "var(--text-primary)", marginBottom: "8px" }}>
+          <h1 style={{ fontSize: "28px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "8px" }}>
             Scan History
           </h1>
           <p style={{ color: "var(--text-secondary)" }}>
@@ -63,28 +83,25 @@ export default function HistoryPage() {
 
         <Link
           href="/dashboard/scan"
+          className="btn-primary"
           style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            backgroundColor: "var(--blue)",
-            color: "white",
             padding: "10px 18px",
-            borderRadius: "8px",
-            fontWeight: 600,
             fontSize: "14px",
             textDecoration: "none",
-            boxShadow: "0 2px 4px rgba(37,99,235,0.2)",
           }}
         >
-          <IcoScan size={18} color="white" />
+          <IcoScan size={18} color="#ffffff" />
           <span>New Scan</span>
         </Link>
       </div>
 
       {/* Search Bar */}
       <div style={{ marginBottom: "24px" }}>
+        <label htmlFor="history-search" className="sr-only">
+          Search scan history by brand name or active ingredient
+        </label>
         <input
+          id="history-search"
           type="text"
           placeholder="Search by brand name or active ingredient (e.g. Dolo, Paracetamol, Metformin)..."
           value={searchQuery}
@@ -94,39 +111,121 @@ export default function HistoryPage() {
             padding: "12px 16px",
             borderRadius: "10px",
             border: "1px solid var(--border)",
-            backgroundColor: "white",
+            backgroundColor: "var(--input-bg)",
             fontSize: "15px",
             color: "var(--text-primary)",
-            outline: "none",
           }}
         />
       </div>
 
       {errorMessage && (
-        <div style={{ marginBottom: "24px", padding: "16px", backgroundColor: "var(--red-dim, #fee2e2)", borderLeft: "4px solid var(--red, #ef4444)", borderRadius: "8px", color: "var(--red, #dc2626)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div
+          role="alert"
+          style={{
+            marginBottom: "24px",
+            padding: "16px 20px",
+            backgroundColor: "var(--red-dim)",
+            border: "1px solid var(--border-red)",
+            borderRadius: "12px",
+            color: "var(--red)",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "12px",
+          }}
+        >
           <span><strong>Error:</strong> {errorMessage}</span>
-          <button onClick={fetchHistory} style={{ background: "none", border: "underline", color: "inherit", fontWeight: 600, cursor: "pointer" }}>
+          <button
+            type="button"
+            onClick={() => void fetchHistory()}
+            style={{
+              background: "none",
+              border: "none",
+              textDecoration: "underline",
+              color: "inherit",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
             Retry
           </button>
         </div>
       )}
 
+      {deleteError && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: "24px",
+            padding: "14px 18px",
+            backgroundColor: "var(--red-dim)",
+            border: "1px solid var(--border-red)",
+            borderRadius: "12px",
+            color: "var(--red)",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "12px",
+          }}
+        >
+          <span><strong>Delete Failed:</strong> {deleteError}</span>
+          <button
+            type="button"
+            onClick={() => setDeleteError(null)}
+            aria-label="Dismiss delete error"
+            style={{
+              background: "none",
+              border: "none",
+              textDecoration: "underline",
+              color: "inherit",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* List Container */}
-      <div style={{
-        backgroundColor: "white",
-        border: "1px solid var(--border)",
-        borderRadius: "16px",
-        overflow: "hidden",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
-      }}>
+      <div
+        style={{
+          backgroundColor: "var(--card-bg)",
+          border: "1px solid var(--border)",
+          borderRadius: "16px",
+          overflow: "hidden",
+          boxShadow: "var(--shadow-sm)",
+        }}
+      >
         {isLoading ? (
           <div style={{ padding: "48px", textAlign: "center", color: "var(--text-secondary)" }}>
-            <div className="animate-spin" style={{ width: "32px", height: "32px", border: "3px solid var(--border)", borderTopColor: "var(--blue)", borderRadius: "50%", margin: "0 auto 16px" }} />
+            <div
+              style={{
+                width: "32px",
+                height: "32px",
+                border: "3px solid var(--border)",
+                borderTopColor: "var(--blue)",
+                borderRadius: "50%",
+                margin: "0 auto 16px",
+                animation: "spin 0.8s linear infinite",
+              }}
+            />
             <p>Loading your scan history...</p>
           </div>
         ) : filteredScans.length === 0 ? (
           <div style={{ padding: "64px 24px", textAlign: "center" }}>
-            <div style={{ width: "64px", height: "64px", backgroundColor: "var(--surface-blue)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
+            <div
+              style={{
+                width: "64px",
+                height: "64px",
+                backgroundColor: "var(--surface-blue)",
+                borderRadius: "50%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                margin: "0 auto 16px",
+              }}
+            >
               <IcoScan size={28} color="var(--blue)" />
             </div>
             <h3 style={{ fontSize: "18px", fontWeight: 600, color: "var(--text-primary)", marginBottom: "8px" }}>
@@ -138,21 +237,7 @@ export default function HistoryPage() {
                 : "Capture or upload packaging photos of any medicine strip or bottle to verify composition, contraindications, and active salts."}
             </p>
             {!searchQuery && (
-              <Link
-                href="/dashboard/scan"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  backgroundColor: "var(--blue)",
-                  color: "white",
-                  padding: "10px 20px",
-                  borderRadius: "8px",
-                  fontWeight: 600,
-                  fontSize: "14px",
-                  textDecoration: "none",
-                }}
-              >
+              <Link href="/dashboard/scan" className="btn-primary" style={{ padding: "10px 20px", fontSize: "14px", textDecoration: "none" }}>
                 Scan Your First Medicine
               </Link>
             )}
@@ -168,45 +253,71 @@ export default function HistoryPage() {
               minute: "2-digit",
             });
 
+            const isConfirming = confirmDeleteId === item.analysis_id;
+            const isDeleting = deletingId === item.analysis_id;
+
             return (
-              <Link key={item.analysis_id} href={`/dashboard/results/${item.analysis_id}`} style={{ textDecoration: "none" }}>
-                <div
+              <div
+                key={item.analysis_id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  flexWrap: "wrap",
+                  padding: "18px 24px",
+                  borderBottom: i !== filteredScans.length - 1 ? "1px solid var(--border)" : "none",
+                  transition: "background-color 0.15s ease",
+                }}
+                className="hover:bg-slate-50/60"
+              >
+                <Link
+                  href={`/dashboard/results/${item.analysis_id}`}
                   style={{
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    padding: "18px 24px",
-                    borderBottom: i !== filteredScans.length - 1 ? "1px solid var(--border)" : "none",
-                    transition: "background-color 0.15s ease",
+                    gap: "12px",
+                    flexWrap: "wrap",
+                    flex: "1 1 280px",
+                    minWidth: 0,
+                    textDecoration: "none",
                   }}
-                  className="hover:bg-slate-50"
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                    <div style={{
-                      width: "48px",
-                      height: "48px",
-                      backgroundColor: "var(--surface-blue)",
-                      borderRadius: "10px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                    }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "16px", minWidth: 0, flex: "1 1 240px" }}>
+                    <div
+                      style={{
+                        width: "48px",
+                        height: "48px",
+                        backgroundColor: "var(--surface-blue)",
+                        borderRadius: "10px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
                       <IcoScan size={22} color="var(--blue)" />
                     </div>
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
                         <h4 style={{ fontWeight: 600, color: "var(--text-primary)", fontSize: "16px", margin: 0 }}>
                           {item.detected_name}
                         </h4>
-                        <span style={{ fontSize: "12px", color: "var(--text-muted)", backgroundColor: "var(--surface-alt)", padding: "2px 6px", borderRadius: "4px" }}>
+                        <span
+                          style={{
+                            fontSize: "12px",
+                            color: "var(--text-secondary)",
+                            backgroundColor: "var(--surface-alt)",
+                            padding: "2px 6px",
+                            borderRadius: "4px",
+                          }}
+                        >
                           {item.dosage_form}
                         </span>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-                        <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0 }}>
-                          {dateStr}
-                        </p>
+                        <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0 }}>{dateStr}</p>
                         {item.active_ingredients.length > 0 && (
                           <span style={{ fontSize: "12px", color: "var(--blue)", fontWeight: 500 }}>
                             {item.active_ingredients.join(" + ")}
@@ -221,22 +332,101 @@ export default function HistoryPage() {
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                    <span style={{
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      color: badge.text,
-                      backgroundColor: badge.bg,
-                      padding: "4px 10px",
-                      borderRadius: "6px",
-                      whiteSpace: "nowrap",
-                    }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                    <span
+                      style={{
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        color: badge.text,
+                        backgroundColor: badge.bg,
+                        border: `1px solid ${badge.border}`,
+                        padding: "4px 10px",
+                        borderRadius: "6px",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
                       {badge.label}
                     </span>
                     <IcoArrow size={16} color="var(--text-muted)" />
                   </div>
+                </Link>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+                  {isConfirming ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        aria-label={`Confirm delete scan for ${item.detected_name}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void handleDeleteScan(item.analysis_id);
+                        }}
+                        style={{
+                          padding: "6px 12px",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          borderRadius: "6px",
+                          border: "1px solid #dc2626",
+                          backgroundColor: "#dc2626",
+                          color: "#ffffff",
+                          cursor: isDeleting ? "not-allowed" : "pointer",
+                          opacity: isDeleting ? 0.65 : 1,
+                        }}
+                      >
+                        {isDeleting ? "Deleting..." : "Confirm"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        aria-label={`Cancel delete scan for ${item.detected_name}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setConfirmDeleteId(null);
+                        }}
+                        style={{
+                          padding: "6px 10px",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          borderRadius: "6px",
+                          border: "1px solid var(--border)",
+                          backgroundColor: "transparent",
+                          color: "var(--text-secondary)",
+                          cursor: isDeleting ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={deletingId !== null}
+                      aria-label={`Delete scan for ${item.detected_name}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDeleteError(null);
+                        setConfirmDeleteId(item.analysis_id);
+                      }}
+                      style={{
+                        padding: "6px 10px",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        borderRadius: "6px",
+                        border: "1px solid var(--border)",
+                        backgroundColor: "transparent",
+                        color: "var(--text-secondary)",
+                        cursor: deletingId !== null ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      Delete
+                    </button>
+                  )}
                 </div>
-              </Link>
+              </div>
             );
           })
         )}

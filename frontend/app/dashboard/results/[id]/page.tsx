@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import ProductOverview from "@/components/report/ProductOverview";
@@ -11,82 +11,132 @@ import PersonalizedConsultation from "@/components/report/PersonalizedConsultati
 import AIStreamingConsultant from "@/components/report/AIStreamingConsultant";
 import VoiceReadout from "@/components/results/VoiceReadout";
 import { ScrollReveal } from "@/components/ScrollReveal";
-import { IcoArrow } from "@/components/Icons";
-import { getAnalysis, AnalysisResponse } from "@/lib/api";
+import { getAnalysis, checkInteractions, AnalysisResponse, InteractionRecord } from "@/lib/api";
+import {
+  resolveMedicationSalts,
+  toIngredientId,
+  formatSaltName,
+  findDuplicateActiveSalts,
+  DuplicateTherapyWarning,
+} from "@/lib/medications";
+
+function computeAllergyMatches(data: AnalysisResponse, userAllergies: string[]) {
+  const matches: { ingredient: string; allergy: string }[] = [];
+  const allIngredients = [
+    ...data.active_ingredients.map((a) => a.canonical_name),
+    ...data.active_ingredients.map((a) => a.raw_label_text),
+    ...data.inactive_ingredients.map((e) => e.canonical_name),
+  ];
+
+  for (const allergy of userAllergies) {
+    const al = allergy.toLowerCase().trim();
+    if (!al) continue;
+    for (const ing of allIngredients) {
+      const ingLower = ing.toLowerCase();
+      if (ingLower.includes(al) || al.includes(ingLower)) {
+        matches.push({ ingredient: ing, allergy });
+        break;
+      }
+    }
+  }
+  return matches;
+}
 
 export default function ResultsPage() {
   const params = useParams();
   const id = typeof params?.id === "string" ? params.id : Array.isArray(params?.id) ? params.id[0] : "demo-scan";
 
-  const [sourceImage] = useState<string | null>(() => {
-    if (typeof window !== "undefined") {
-      return sessionStorage.getItem("scanned_image");
-    }
-    return null;
-  });
+  const [sourceImage, setSourceImage] = useState<string | null>(null);
   const [report, setReport] = useState<AnalysisResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [userAllergies, setUserAllergies] = useState<string[]>([]);
+  const [userConditions, setUserConditions] = useState<string[]>([]);
   const [matchedAllergies, setMatchedAllergies] = useState<{ ingredient: string; allergy: string }[]>([]);
+  const [medInteractions, setMedInteractions] = useState<InteractionRecord[]>([]);
+  const [duplicateSalts, setDuplicateSalts] = useState<DuplicateTherapyWarning[]>([]);
 
-  useEffect(() => {
-    let isMounted = true;
-    getAnalysis(id).then(({ data, error }) => {
-      if (!isMounted) return;
-      if (error) {
-        setFetchError(error.message);
-      } else if (data) {
-        setReport(data);
-
-        // Cross-reference user allergies from Profile
-        try {
-          const stored = localStorage.getItem("medlens_user_allergies");
-          const userAllergies: string[] = stored ? JSON.parse(stored) : ["Penicillin", "Ibuprofen"];
-          const matches: { ingredient: string; allergy: string }[] = [];
-          const allIngredients = [
-            ...data.active_ingredients.map((a) => a.canonical_name),
-            ...data.active_ingredients.map((a) => a.raw_label_text),
-            ...data.inactive_ingredients.map((e) => e.canonical_name),
-          ];
-
-          for (const allergy of userAllergies) {
-            const al = allergy.toLowerCase().trim();
-            if (!al) continue;
-            for (const ing of allIngredients) {
-              const ingLower = ing.toLowerCase();
-              if (ingLower.includes(al) || al.includes(ingLower)) {
-                matches.push({ ingredient: ing, allergy });
-                break;
-              }
-            }
-          }
-          setMatchedAllergies(matches);
-        } catch {
-          // Ignore parse errors
-        }
-      }
-      setIsLoading(false);
-    });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [id]);
-
-  const handleRetry = () => {
+  const loadReport = useCallback(async () => {
     setIsLoading(true);
     setFetchError(null);
-    getAnalysis(id).then(({ data, error }) => {
-      if (error) {
-        setFetchError(error.message);
-      } else if (data) {
-        setReport(data);
-      }
-      setIsLoading(false);
-    });
-  };
 
-  // Map API inactive_ingredients to ExcipientCollapse format
+    let storedAllergies: string[] = [];
+    let storedConditions: string[] = [];
+    let storedMedications: string[] = [];
+
+    try {
+      const a = localStorage.getItem("medlens_user_allergies");
+      if (a) {
+        const parsed = JSON.parse(a);
+        if (Array.isArray(parsed)) storedAllergies = parsed;
+      }
+      const c = localStorage.getItem("medlens_user_conditions");
+      if (c) {
+        const parsed = JSON.parse(c);
+        if (Array.isArray(parsed)) storedConditions = parsed;
+      }
+      const m = localStorage.getItem("medlens_user_medications");
+      if (m) {
+        const parsed = JSON.parse(m);
+        if (Array.isArray(parsed)) storedMedications = parsed;
+      }
+      const img = sessionStorage.getItem(`scanned_image_${id}`);
+      setSourceImage(img);
+    } catch {
+      // Storage fallback
+    }
+
+    setUserAllergies(storedAllergies);
+    setUserConditions(storedConditions);
+
+    const { data, error } = await getAnalysis(id);
+    if (error) {
+      setFetchError(error.message);
+    } else if (data) {
+      setReport(data);
+      setMatchedAllergies(computeAllergyMatches(data, storedAllergies));
+
+      // Cross-check against user's saved Current Daily Medications
+      if (storedMedications.length > 0) {
+        const scannedSalts = data.active_ingredients.flatMap((ing) =>
+          resolveMedicationSalts(ing.canonical_name)
+        );
+        const medEntries = [
+          { name: data.product.detected_name || "This medicine", salts: scannedSalts },
+          ...storedMedications.map((medName) => ({
+            name: medName,
+            salts: resolveMedicationSalts(medName),
+          })),
+        ];
+
+        setDuplicateSalts(findDuplicateActiveSalts(medEntries));
+
+        const uniqueIds = Array.from(
+          new Set(medEntries.flatMap((entry) => entry.salts.map((s) => toIngredientId(s))))
+        );
+        if (uniqueIds.length >= 2) {
+          const { data: intData } = await checkInteractions(uniqueIds);
+          if (intData && intData.length > 0) {
+            setMedInteractions(intData);
+          } else {
+            setMedInteractions([]);
+          }
+        }
+      } else {
+        setDuplicateSalts([]);
+        setMedInteractions([]);
+      }
+    }
+    setIsLoading(false);
+  }, [id]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadReport();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadReport]);
+
   const excipients =
     report?.inactive_ingredients.map((ing) => ({
       name: ing.canonical_name,
@@ -94,189 +144,210 @@ export default function ResultsPage() {
     })) ?? [];
 
   return (
-    <div style={{ minHeight: "100%", backgroundColor: "var(--surface)", display: "flex", flexDirection: "column" }} className="font-sans">
-      <div style={{ flex: 1, paddingTop: "32px", paddingBottom: "96px", paddingLeft: "24px", paddingRight: "24px", position: "relative" }}>
+    <div style={{ minHeight: "100%", backgroundColor: "var(--surface)", display: "flex", flexDirection: "column" }}>
+      <div style={{ flex: 1, padding: "28px 24px 80px", position: "relative" }}>
         <div style={{ maxWidth: "896px", margin: "0 auto" }}>
+          {/* Top Action Bar */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "24px" }} className="print-hide">
+            <Link
+              href="/dashboard/scan"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                color: "var(--blue)",
+                fontWeight: 600,
+                fontSize: "14px",
+                textDecoration: "none",
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <line x1="19" y1="12" x2="5" y2="12" />
+                <polyline points="12 19 5 12 12 5" />
+              </svg>
+              <span>Back to Scanner</span>
+            </Link>
 
-          <ScrollReveal variant="fade-up">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px" }} className="print-hide">
-              <Link href="/dashboard/scan" style={{ display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--blue)", fontWeight: 500, textDecoration: "none" }}>
-                <span style={{ transform: "rotate(180deg)", display: "flex" }}><IcoArrow /></span>
-                Back to Scanner
-              </Link>
-
-              <button
-                onClick={() => window.print()}
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: "8px",
-                  backgroundColor: "white", color: "var(--text-primary)",
-                  padding: "8px 16px", borderRadius: "8px",
-                  border: "1px solid var(--border)", fontWeight: 600,
-                  fontSize: "14px", cursor: "pointer",
-                  boxShadow: "var(--shadow-sm)"
-                }}
-                className="hover:bg-slate-50 transition-colors"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
-                Export PDF
-              </button>
-            </div>
-          </ScrollReveal>
-
-          {/* Uploaded Image Preview */}
-          <ScrollReveal variant="fade-up" delay={50}>
-            <div style={{ marginBottom: "24px", width: "100%", height: "220px", borderRadius: "16px", overflow: "hidden", position: "relative", backgroundColor: "#f1f5f9", border: "1px solid var(--border)" }}>
-              <img
-                src={sourceImage || "/placeholder-med.svg"}
-                alt="Scanned Medicine Preview"
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
-              <div style={{ position: "absolute", bottom: "16px", right: "16px", backgroundColor: "rgba(0,0,0,0.6)", color: "white", padding: "4px 10px", borderRadius: "8px", fontSize: "12px", fontWeight: 600, backdropFilter: "blur(4px)", display: "flex", alignItems: "center", gap: "6px" }}>
-                <span style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "#4ade80" }}></span>
-                Source Image
-              </div>
-            </div>
-          </ScrollReveal>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                backgroundColor: "var(--card-bg)",
+                color: "var(--text-primary)",
+                padding: "8px 16px",
+                borderRadius: "8px",
+                border: "1px solid var(--border)",
+                fontWeight: 600,
+                fontSize: "13.5px",
+                cursor: "pointer",
+                boxShadow: "var(--shadow-sm)",
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>Print / Export PDF</span>
+            </button>
+          </div>
 
           {/* Loading State */}
           {isLoading && (
-            <ScrollReveal variant="fade-up" delay={100}>
-              <div style={{ backgroundColor: "white", borderRadius: "16px", padding: "48px", textAlign: "center", border: "1px solid var(--border)", marginBottom: "32px" }}>
-                <div style={{ width: "48px", height: "48px", borderRadius: "50%", border: "3px solid var(--blue)", borderTopColor: "transparent", margin: "0 auto 16px", animation: "spin 0.8s linear infinite" }} />
-                <p style={{ color: "var(--text-secondary)", fontSize: "16px" }}>Loading analysis report...</p>
-              </div>
-            </ScrollReveal>
+            <div style={{ backgroundColor: "var(--card-bg)", borderRadius: "16px", padding: "48px", textAlign: "center", border: "1px solid var(--border)", marginBottom: "32px" }}>
+              <div style={{ width: "44px", height: "44px", borderRadius: "50%", border: "3px solid var(--blue)", borderTopColor: "transparent", margin: "0 auto 16px", animation: "spin 0.8s linear infinite" }} />
+              <p style={{ color: "var(--text-secondary)", fontSize: "15.5px" }}>Loading clinical safety report...</p>
+            </div>
           )}
 
           {/* Error State */}
           {!isLoading && fetchError && (
-            <ScrollReveal variant="fade-up" delay={100}>
-              <div style={{ backgroundColor: "white", borderRadius: "16px", padding: "40px", textAlign: "center", border: "1px solid #fecdd3", marginBottom: "32px" }}>
-                <p style={{ color: "#dc2626", fontWeight: 600, marginBottom: "8px", fontSize: "18px" }}>Failed to load report</p>
-                <p style={{ color: "var(--text-secondary)", marginBottom: "24px", fontSize: "14px" }}>{fetchError}</p>
-                <button
-                  onClick={handleRetry}
-                  className="btn-primary"
-                  style={{ padding: "10px 24px" }}
-                >
-                  Retry
-                </button>
-              </div>
-            </ScrollReveal>
+            <div role="alert" style={{ backgroundColor: "var(--card-bg)", borderRadius: "16px", padding: "40px 24px", textAlign: "center", border: "1px solid var(--border-red)", marginBottom: "32px" }}>
+              <p style={{ color: "var(--red)", fontWeight: 700, marginBottom: "8px", fontSize: "18px" }}>Failed to load report</p>
+              <p style={{ color: "var(--text-secondary)", marginBottom: "24px", fontSize: "14px" }}>{fetchError}</p>
+              <button type="button" onClick={() => void loadReport()} className="btn-primary" style={{ padding: "10px 24px" }}>
+                Retry
+              </button>
+            </div>
           )}
 
-          {/* Report Content */}
+          {/* Clinical Report (Ordered by Patient Safety Priority) */}
           {!isLoading && report && (
             <>
-              {/* Critical Patient Allergy Alert */}
+              {/* 1. Critical Patient Allergy Warning (Only when user's actual saved allergies match) */}
               {matchedAllergies.length > 0 && (
-                <ScrollReveal variant="fade-up" delay={75}>
-                  <div style={{
-                    marginBottom: "28px",
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: "24px",
                     padding: "20px 24px",
-                    backgroundColor: "var(--red-dim, #fee2e2)",
-                    border: "2px solid var(--red, #ef4444)",
+                    backgroundColor: "var(--red-dim)",
+                    border: "2px solid var(--red)",
                     borderRadius: "16px",
-                    boxShadow: "0 4px 14px rgba(239, 68, 68, 0.15)",
-                  }}>
-                    <div style={{ display: "flex", alignItems: "flex-start", gap: "16px" }}>
-                      <div style={{
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: "16px" }}>
+                    <div
+                      style={{
                         width: "40px",
                         height: "40px",
-                        backgroundColor: "var(--red, #ef4444)",
+                        backgroundColor: "var(--red)",
                         borderRadius: "10px",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
                         flexShrink: 0,
-                        color: "white"
-                      }}>
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-                          <line x1="12" y1="9" x2="12" y2="13"></line>
-                          <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                        </svg>
-                      </div>
-                      <div>
-                        <h3 style={{ fontSize: "17px", fontWeight: "bold", color: "var(--red, #b91c1c)", marginBottom: "6px" }}>
-                          CRITICAL PATIENT ALLERGY WARNING
-                        </h3>
-                        <p style={{ fontSize: "14px", color: "var(--text-primary)", marginBottom: "10px", lineHeight: "1.5" }}>
-                          This medicine packaging contains ingredients that match your documented profile allergies:
-                        </p>
-                        <ul style={{ margin: 0, paddingLeft: "20px", fontSize: "14px", color: "var(--red, #b91c1c)", fontWeight: 600 }}>
-                          {matchedAllergies.map((m, idx) => (
-                            <li key={idx} style={{ marginBottom: "4px" }}>
-                              Detected ingredient <strong>&ldquo;{m.ingredient}&rdquo;</strong> matches your documented allergy to <strong>&ldquo;{m.allergy}&rdquo;</strong>.
-                            </li>
-                          ))}
-                        </ul>
-                        <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "10px", marginBottom: 0 }}>
-                          <strong>Action Required:</strong> Do NOT ingest or administer this medicine without consulting your prescribing healthcare provider or pharmacist.
-                        </p>
-                      </div>
+                        color: "#ffffff",
+                      }}
+                    >
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                        <line x1="12" y1="9" x2="12" y2="13" />
+                        <line x1="12" y1="17" x2="12.01" y2="17" />
+                      </svg>
+                    </div>
+                    <div>
+                      <h2 style={{ fontSize: "17px", fontWeight: 700, color: "var(--red)", marginBottom: "6px" }}>
+                        Allergy Conflict Detected
+                      </h2>
+                      <p style={{ fontSize: "14px", color: "var(--text-primary)", marginBottom: "10px", lineHeight: "1.5" }}>
+                        This medication contains ingredients that match your saved allergy profile:
+                      </p>
+                      <ul style={{ margin: 0, paddingLeft: "20px", fontSize: "14px", color: "var(--red)", fontWeight: 600 }}>
+                        {matchedAllergies.map((m, idx) => (
+                          <li key={idx} style={{ marginBottom: "4px" }}>
+                            <strong>{m.ingredient}</strong> matches your documented allergy to <strong>{m.allergy}</strong>.
+                          </li>
+                        ))}
+                      </ul>
+                      <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "10px", marginBottom: 0 }}>
+                        <strong>Next Step:</strong> Do not take this medicine before confirming with your prescribing doctor or pharmacist.
+                      </p>
                     </div>
                   </div>
-                </ScrollReveal>
+                </div>
               )}
 
-              {/* Multilingual Voice Readout / Audio Accessibility */}
-              <ScrollReveal variant="fade-up" delay={85}>
-                <div style={{ marginBottom: "24px" }} className="print-hide">
-                  <VoiceReadout report={report} />
-                </div>
-              </ScrollReveal>
-
-              <ScrollReveal variant="fade-up" delay={100}>
-                <div style={{ marginBottom: "32px" }}>
-                  <ProductOverview
-                    name={report.product.detected_name}
-                    manufacturer={report.product.manufacturer ?? "Unknown Manufacturer"}
-                    dosageForm={report.product.dosage_form}
-                    confidence={report.confidence.identity_confidence}
-                  />
-                </div>
-              </ScrollReveal>
-
-              {/* Personalized Health Consultation (Allergies, Pre-Existing Conditions, BYOK Gemini AI) */}
-              <ScrollReveal variant="fade-up" delay={125}>
-                <PersonalizedConsultation
-                  analysisId={id}
-                  productName={report.product.detected_name}
-                  activeIngredients={report.active_ingredients.map((a) => a.canonical_name)}
-                  dosages={report.active_ingredients.map((a) => a.strength.raw_text)}
-                  manufacturer={report.product.manufacturer}
-                />
-              </ScrollReveal>
-
-              {/* Live Clinical AI Streaming Consultant (Kalvium: Week 2 Streaming Responses) */}
-              <ScrollReveal variant="fade-up" delay={135}>
-                <AIStreamingConsultant
-                  productName={report.product.detected_name}
-                  activeIngredients={report.active_ingredients.map((a) => a.canonical_name)}
-                  dosages={report.active_ingredients.map((a) => a.strength.raw_text)}
-                />
-              </ScrollReveal>
-
-              {/* Uncertainties Warning */}
-              {report.uncertainties && report.uncertainties.length > 0 && (
-                <ScrollReveal variant="fade-up" delay={150}>
-                  <div style={{ backgroundColor: "#fffbeb", border: "1px solid #fcd34d", borderRadius: "12px", padding: "16px 20px", marginBottom: "24px" }}>
-                    <h4 style={{ fontWeight: 700, color: "#92400e", marginBottom: "8px", fontSize: "14px" }}>Uncertainties</h4>
-                    <ul style={{ paddingLeft: "20px", margin: 0, color: "#b45309", fontSize: "14px", display: "flex", flexDirection: "column", gap: "4px" }}>
-                      {report.uncertainties.map((u, i) => <li key={i}>{u}</li>)}
-                    </ul>
+              {/* 1b. Current Daily Medication Interaction & Duplicate Salt Warnings */}
+              {(duplicateSalts.length > 0 || medInteractions.length > 0) && (
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: "24px",
+                    padding: "20px 24px",
+                    backgroundColor: "var(--surface-amber)",
+                    border: "1.5px solid var(--amber)",
+                    borderRadius: "16px",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+                    <h2 style={{ fontSize: "16.5px", fontWeight: 700, color: "var(--amber)", margin: 0 }}>
+                      Interaction Alert With Your Current Daily Medications
+                    </h2>
+                    <Link href="/dashboard/profile" style={{ fontSize: "12.5px", fontWeight: 600, color: "var(--blue)", textDecoration: "none" }}>
+                      Manage daily meds →
+                    </Link>
                   </div>
-                </ScrollReveal>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                    {duplicateSalts.map((dup) => (
+                      <div key={dup.salt} style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border-red)", borderRadius: "10px", padding: "12px 14px", fontSize: "13.5px", color: "var(--text-primary)" }}>
+                        <strong style={{ color: "var(--red)" }}>Duplicate Active Salt ({dup.salt}):</strong> Found in both {dup.medications.join(" and ")}. Avoid overlapping doses without physician guidance.
+                      </div>
+                    ))}
+                    {medInteractions.map((inter, idx) => (
+                      <div key={idx} style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border-amber)", borderRadius: "10px", padding: "12px 14px", fontSize: "13.5px", color: "var(--text-primary)" }}>
+                        <div style={{ fontWeight: 700, marginBottom: "4px" }}>
+                          {formatSaltName(inter.ingredient_a)} + {formatSaltName(inter.ingredient_b)}{" "}
+                          <span style={{ fontSize: "11px", textTransform: "uppercase", color: "var(--amber)", marginLeft: "6px" }}>
+                            ({inter.severity})
+                          </span>
+                        </div>
+                        <div style={{ color: "var(--text-secondary)", lineHeight: 1.5 }}>{inter.clinical_effect}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
 
-              <ScrollReveal variant="fade-up" delay={200}>
-                <h2 style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "16px" }}>Active Ingredients</h2>
-                <div style={{ display: "flex", flexDirection: "column", gap: "16px", marginBottom: "32px" }}>
+              {/* 2. Product Overview (with 4-metric confidence breakdown & optional matching thumbnail) */}
+              <ProductOverview
+                name={report.product.detected_name}
+                manufacturer={report.product.manufacturer ?? "Unknown Manufacturer"}
+                dosageForm={report.product.dosage_form}
+                confidence={report.confidence.identity_confidence}
+                confidenceDetails={report.confidence}
+                sourceImage={sourceImage}
+              />
+
+              {/* 3. Safety Warnings & Purpose (Critical warnings elevated above AI chat) */}
+              <div style={{ marginBottom: "24px" }}>
+                <SafetyModule profile={report.safety_profile} />
+              </div>
+
+              {/* 4. Personalized Allergy & Condition Check */}
+              <PersonalizedConsultation
+                analysisId={id}
+                productName={report.product.detected_name}
+                activeIngredients={report.active_ingredients.map((a) => a.canonical_name)}
+                dosages={report.active_ingredients.map((a) => a.strength.raw_text)}
+                manufacturer={report.product.manufacturer}
+              />
+
+              {/* 5. Vernacular Spoken Readout */}
+              <div style={{ marginBottom: "28px" }} className="print-hide">
+                <VoiceReadout report={report} />
+              </div>
+
+              {/* 6. Active Salts & Inactive Excipients */}
+              <ScrollReveal variant="fade-up">
+                <h2 style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "16px" }}>
+                  Active Pharmaceutical Ingredients
+                </h2>
+                <div style={{ display: "flex", flexDirection: "column", gap: "16px", marginBottom: "24px" }}>
                   {report.active_ingredients.map((ingredient, idx) => (
                     <IngredientCard
                       key={idx}
@@ -295,38 +366,108 @@ export default function ResultsPage() {
                 </div>
               </ScrollReveal>
 
-              <ScrollReveal variant="fade-up" delay={300}>
-                <div style={{ marginBottom: "32px" }}>
-                  <ExcipientCollapse ingredients={excipients} />
-                </div>
-              </ScrollReveal>
+              <div style={{ marginBottom: "28px" }}>
+                <ExcipientCollapse ingredients={excipients} />
+              </div>
 
-              <ScrollReveal variant="fade-up" delay={400}>
-                <div style={{ marginBottom: "48px" }}>
-                  <SafetyModule profile={report.safety_profile} />
+              {/* 7. Uncertainties */}
+              {report.uncertainties && report.uncertainties.length > 0 && (
+                <div
+                  style={{
+                    backgroundColor: "var(--surface-amber)",
+                    border: "1px solid var(--border-amber)",
+                    borderRadius: "12px",
+                    padding: "16px 20px",
+                    marginBottom: "24px",
+                  }}
+                >
+                  <h3 style={{ fontWeight: 700, color: "var(--amber)", marginBottom: "8px", fontSize: "14px" }}>
+                    Items to Double-Check on Physical Packaging
+                  </h3>
+                  <ul style={{ paddingLeft: "20px", margin: 0, color: "var(--text-primary)", fontSize: "14px", display: "flex", flexDirection: "column", gap: "4px" }}>
+                    {report.uncertainties.map((u, i) => (
+                      <li key={i}>{u}</li>
+                    ))}
+                  </ul>
                 </div>
-              </ScrollReveal>
-
-              {/* Limitations */}
-              {report.limitations && report.limitations.length > 0 && (
-                <ScrollReveal variant="fade-up" delay={450}>
-                  <div style={{ backgroundColor: "var(--surface-alt)", borderRadius: "12px", padding: "16px 20px", marginBottom: "16px" }}>
-                    <h4 style={{ fontWeight: 600, color: "var(--text-muted)", marginBottom: "8px", fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.5px" }}>Limitations</h4>
-                    <ul style={{ paddingLeft: "20px", margin: 0, color: "var(--text-secondary)", fontSize: "13px", display: "flex", flexDirection: "column", gap: "4px" }}>
-                      {report.limitations.map((l, i) => <li key={i}>{l}</li>)}
-                    </ul>
-                  </div>
-                </ScrollReveal>
               )}
 
-              <ScrollReveal variant="fade-in" delay={500}>
-                <div style={{ backgroundColor: "var(--surface-alt)", borderRadius: "12px", padding: "16px", fontSize: "12px", color: "var(--text-muted)", fontFamily: "monospace", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  Audit Hash: {report.audit_hash}
+              {/* 8. Unified Patient-Friendly Q&A Assistant */}
+              <AIStreamingConsultant
+                productName={report.product.detected_name}
+                activeIngredients={report.active_ingredients.map((a) => a.canonical_name)}
+                dosages={report.active_ingredients.map((a) => a.strength.raw_text)}
+                userAllergies={userAllergies}
+                userConditions={userConditions}
+              />
+
+              {/* 9. Reassuring Next-Step Actions */}
+              <div
+                className="print-hide"
+                style={{
+                  backgroundColor: "var(--card-bg)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "14px",
+                  padding: "20px 24px",
+                  marginBottom: "20px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "16px",
+                }}
+              >
+                <div>
+                  <h3 style={{ fontSize: "15.5px", fontWeight: 700, color: "var(--text-primary)", margin: "0 0 4px 0" }}>
+                    Need to compare substitutes or check another strip?
+                  </h3>
+                  <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0 }}>
+                    Show this printed summary to your pharmacist or doctor before changing medications.
+                  </p>
                 </div>
-              </ScrollReveal>
+                <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                  <Link href="/dashboard/compare" className="btn-secondary" style={{ padding: "9px 16px", fontSize: "13.5px", textDecoration: "none" }}>
+                    Compare Brands
+                  </Link>
+                  <Link href="/dashboard/scan" className="btn-primary" style={{ padding: "9px 16px", fontSize: "13.5px", textDecoration: "none" }}>
+                    Scan Another
+                  </Link>
+                </div>
+              </div>
+
+              {/* 10. Limitations & Audit Digest */}
+              {report.limitations && report.limitations.length > 0 && (
+                <div style={{ backgroundColor: "var(--surface-alt)", border: "1px solid var(--border)", borderRadius: "12px", padding: "16px 20px", marginBottom: "14px" }}>
+                  <h4 style={{ fontWeight: 600, color: "var(--text-secondary)", marginBottom: "8px", fontSize: "12.5px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                    Informational Boundaries
+                  </h4>
+                  <ul style={{ paddingLeft: "20px", margin: 0, color: "var(--text-secondary)", fontSize: "13px", display: "flex", flexDirection: "column", gap: "4px" }}>
+                    {report.limitations.map((l, i) => (
+                      <li key={i}>{l}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div
+                style={{
+                  backgroundColor: "var(--surface-alt)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "10px",
+                  padding: "12px 16px",
+                  fontSize: "11.5px",
+                  color: "var(--text-muted)",
+                  fontFamily: "var(--font-mono)",
+                  textAlign: "center",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Verification Digest: {report.audit_hash}
+              </div>
             </>
           )}
-
         </div>
       </div>
     </div>
