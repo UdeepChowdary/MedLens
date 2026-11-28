@@ -41,11 +41,10 @@ export const FAQSection = () => {
   ];
 
   return (
-    <section id="faqs" style={{ padding: "80px 0", background: "#ffffff", borderTop: "1px solid var(--border)" }}>
+    <section id="faqs" style={{ padding: "80px 0", background: "var(--bg)", borderTop: "1px solid var(--border)" }}>
       <div className="container" style={{ maxWidth: 768 }}>
         <div style={{ textAlign: "center", marginBottom: 40 }}>
-          <span className="section-label" style={{ marginBottom: 10, display: "block" }}>FAQ</span>
-          <h2 style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(26px, 3.5vw, 40px)", fontWeight: 800, letterSpacing: "-0.02em", color: "#0F172A" }}>
+          <h2 style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(26px, 3.5vw, 40px)", fontWeight: 800, letterSpacing: "-0.02em", color: "var(--text-primary)" }}>
             Questions, honestly answered
           </h2>
           <p style={{ fontFamily: "var(--font-body)", fontSize: 15.5, color: "var(--text-secondary)", marginTop: 8 }}>
@@ -56,6 +55,7 @@ export const FAQSection = () => {
         {faqs.map((faq, i) => (
           <div key={i} className="faq-item">
             <button
+              type="button"
               className="faq-btn"
               onClick={() => setOpen(open === i ? null : i)}
               aria-expanded={open === i}
@@ -66,7 +66,7 @@ export const FAQSection = () => {
                 <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, fontWeight: 700, color: "var(--blue)", background: "var(--blue-dim)", padding: "2px 6px", borderRadius: 4 }}>
                   {faq.cat}
                 </span>
-                <span style={{ fontFamily: "var(--font-heading)", fontSize: 15.5, fontWeight: 700, color: "#0F172A" }}>
+                <span style={{ fontFamily: "var(--font-heading)", fontSize: 15.5, fontWeight: 700, color: "var(--text-primary)" }}>
                   {faq.q}
                 </span>
               </div>

@@ -4,7 +4,10 @@
  * Falls back gracefully when backend is unavailable (dev mode).
  */
 
+import { auth, isFirebaseConfigured } from "@/lib/firebase";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+const GEMINI_API_KEY_STORAGE_KEY = "medlens_gemini_api_key";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -153,17 +156,89 @@ export function getClientSessionId(): string {
   }
 }
 
+/**
+ * Read user-supplied Gemini BYOK key from sessionStorage.
+ * Performs a one-time migration if a legacy value remains in localStorage.
+ */
+export function getStoredGeminiApiKey(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const sessionKey = sessionStorage.getItem(GEMINI_API_KEY_STORAGE_KEY);
+    if (sessionKey) return sessionKey;
+
+    const legacyKey = localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY);
+    if (legacyKey) {
+      const trimmed = legacyKey.trim();
+      if (trimmed) {
+        sessionStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, trimmed);
+      }
+      localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+      return trimmed || null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Store user-supplied Gemini BYOK key in sessionStorage only (never localStorage). */
+export function setStoredGeminiApiKey(apiKey: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const trimmed = apiKey.trim();
+    if (trimmed) {
+      sessionStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, trimmed);
+    } else {
+      sessionStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+    }
+    localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
+/** Remove user-supplied Gemini BYOK key from both sessionStorage and localStorage. */
+export function clearStoredGeminiApiKey(): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+  } catch {
+    // Ignore storage access restrictions
+  }
+  try {
+    localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
 // ─── HTTP Helper ──────────────────────────────────────────────────────────────
 
-function getAuthHeaders(): Record<string, string> {
+async function getAuthHeaders(): Promise<Record<string, string>> {
   const sessionToken = getClientSessionId();
   const headers: Record<string, string> = {
     "X-Session-ID": sessionToken,
   };
   if (typeof window !== "undefined") {
-    const authToken = localStorage.getItem("medlens_auth_token");
-    if (authToken) {
-      headers["Authorization"] = `Bearer ${authToken}`;
+    if (isFirebaseConfigured && auth?.currentUser) {
+      try {
+        const freshToken = await auth.currentUser.getIdToken();
+        if (freshToken) {
+          localStorage.setItem("medlens_auth_token", freshToken);
+          headers["Authorization"] = `Bearer ${freshToken}`;
+          return headers;
+        }
+      } catch {
+        // Fall back to cached token if Firebase refresh temporarily fails
+      }
+    }
+    try {
+      const authToken = localStorage.getItem("medlens_auth_token");
+      if (authToken) {
+        headers["Authorization"] = `Bearer ${authToken}`;
+      }
+    } catch {
+      // Ignore storage access restrictions
     }
   }
   return headers;
@@ -174,7 +249,7 @@ async function request<T>(
   options?: RequestInit
 ): Promise<{ data: T | null; error: ApiError | null }> {
   try {
-    const authHeaders = getAuthHeaders();
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(`${API_BASE}${path}`, {
       ...options,
       headers: {
@@ -185,11 +260,27 @@ async function request<T>(
     });
 
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error_code: "ERR_UNKNOWN", message: res.statusText }));
-      return { data: null, error: err as ApiError };
+      const rawErr = await res.json().catch(() => ({ error_code: "ERR_UNKNOWN", message: res.statusText }));
+      const err: ApiError = {
+        error_code: rawErr.error_code ?? "ERR_UNKNOWN",
+        message:
+          rawErr.message ??
+          (typeof rawErr.detail === "string" ? rawErr.detail : res.statusText || "Request failed"),
+        details: rawErr.details,
+      };
+      return { data: null, error: err };
     }
 
-    const data = await res.json();
+    if (res.status === 204 || res.status === 205) {
+      return { data: true as unknown as T, error: null };
+    }
+
+    const text = await res.text();
+    if (!text) {
+      return { data: true as unknown as T, error: null };
+    }
+
+    const data = JSON.parse(text);
     return { data: data as T, error: null };
   } catch {
     return {
@@ -212,7 +303,7 @@ export async function uploadAnalysis(
   formData.append("file", file);
 
   try {
-    const authHeaders = getAuthHeaders();
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(`${API_BASE}/analyses`, {
       method: "POST",
       body: formData,
@@ -223,17 +314,24 @@ export async function uploadAnalysis(
     });
 
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error_code: "ERR_UPLOAD", message: res.statusText }));
-      return { data: null, error: err as ApiError };
+      const rawErr = await res.json().catch(() => ({ error_code: "ERR_UPLOAD", message: res.statusText }));
+      const err: ApiError = {
+        error_code: rawErr.error_code ?? "ERR_UPLOAD",
+        message:
+          rawErr.message ??
+          (typeof rawErr.detail === "string" ? rawErr.detail : res.statusText || "Upload failed"),
+        details: rawErr.details,
+      };
+      return { data: null, error: err };
     }
 
     const data = await res.json();
     return { data: data as AnalysisCreateResponse, error: null };
-  } catch (err) {
+  } catch {
     // Retry once if free-tier Render is waking up from sleep
     try {
       await new Promise((resolve) => setTimeout(resolve, 2000));
-      const authHeaders = getAuthHeaders();
+      const authHeaders = await getAuthHeaders();
       const retryRes = await fetch(`${API_BASE}/analyses`, {
         method: "POST",
         body: formData,
@@ -311,6 +409,15 @@ export async function getAnalyses(
   limit = 50
 ): Promise<{ data: AnalysisSummary[] | null; error: ApiError | null }> {
   return request<AnalysisSummary[]>(`/analyses?limit=${limit}`);
+}
+
+/** Delete a historical scan record owned by the current session. */
+export async function deleteAnalysis(
+  analysisId: string
+): Promise<{ data: boolean | null; error: ApiError | null }> {
+  return request<boolean>(`/analyses/${encodeURIComponent(analysisId)}`, {
+    method: "DELETE",
+  });
 }
 
 /** Search the product catalog. */
@@ -507,7 +614,7 @@ export async function streamChat(
   signal?: AbortSignal
 ): Promise<void> {
   try {
-    const authHeaders = getAuthHeaders();
+    const authHeaders = await getAuthHeaders();
     const response = await fetch(`${API_BASE}/personalize/chat/stream`, {
       method: "POST",
       headers: {

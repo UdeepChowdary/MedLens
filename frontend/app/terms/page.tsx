@@ -12,7 +12,7 @@ export default function TermsPage() {
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", background: "var(--surface)" }}>
       {/* Navigation Header */}
-      <header style={{ padding: "18px 32px", borderBottom: "1px solid var(--border)", background: "#ffffff" }}>
+      <header style={{ padding: "18px 32px", borderBottom: "1px solid var(--border)", background: "var(--card-bg)" }}>
         <div className="container" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <Logo />
           <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
@@ -27,9 +27,9 @@ export default function TermsPage() {
       </header>
 
       {/* Main Legal Content Container */}
-      <main style={{ flex: 1, padding: "56px 24px" }}>
+      <main id="main-content" tabIndex={-1} style={{ flex: 1, padding: "56px 24px" }}>
         <div className="container" style={{ maxWidth: "860px" }}>
-          <div style={{ background: "#ffffff", border: "1px solid var(--border)", borderRadius: "10px", padding: "48px 40px", boxShadow: "var(--shadow-sm)" }}>
+          <div style={{ background: "var(--card-bg)", border: "1px solid var(--border)", borderRadius: "10px", padding: "48px 40px", boxShadow: "var(--shadow-sm)" }}>
             
             <div style={{ marginBottom: "32px", borderBottom: "1px solid var(--border)", paddingBottom: "24px" }}>
               <div style={{ display: "inline-block", fontSize: "11px", fontWeight: 700, fontFamily: "var(--font-mono)", color: "var(--blue)", letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "8px" }}>

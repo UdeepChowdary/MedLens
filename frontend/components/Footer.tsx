@@ -3,10 +3,9 @@
 import React from "react";
 import Link from "next/link";
 import { Logo } from "./Logo";
-import { IcoGithub, IcoLinkedIn, IcoTwitterX, IcoYouTube } from "./Icons";
 
 export const Footer = () => (
-  <footer style={{ background: "#ffffff", borderTop: "1px solid var(--border)", padding: "56px 24px 28px" }}>
+  <footer style={{ background: "var(--bg)", borderTop: "1px solid var(--border)", padding: "56px 24px 28px" }}>
     <div className="container">
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 40, marginBottom: 40, alignItems: "flex-start" }}>
         {/* Brand Block */}
@@ -115,7 +114,7 @@ export const Footer = () => (
           Informational tool: not a clinical diagnosis, medical advice, or prescription.
         </p>
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <div style={{ display: "flex", gap: 16 }}>
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
             <Link
               href="/privacy"
               style={{ fontFamily: "var(--font-body)", fontSize: 12, color: "var(--text-muted)", textDecoration: "none", transition: "color 0.15s" }}
@@ -137,52 +136,6 @@ export const Footer = () => (
             >
               Clinical Disclaimer
             </Link>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginLeft: 8 }}>
-            <a
-              href="https://github.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="GitHub"
-              style={{ color: "#64748B", display: "inline-flex", alignItems: "center", transition: "color 0.15s ease" }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = "var(--blue)")}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = "#64748B")}
-            >
-              <IcoGithub />
-            </a>
-            <a
-              href="https://linkedin.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="LinkedIn"
-              style={{ color: "#64748B", display: "inline-flex", alignItems: "center", transition: "color 0.15s ease" }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = "var(--blue)")}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = "#64748B")}
-            >
-              <IcoLinkedIn />
-            </a>
-            <a
-              href="https://x.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="X (Twitter)"
-              style={{ color: "#64748B", display: "inline-flex", alignItems: "center", transition: "color 0.15s ease" }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = "var(--blue)")}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = "#64748B")}
-            >
-              <IcoTwitterX />
-            </a>
-            <a
-              href="https://youtube.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="YouTube"
-              style={{ color: "#64748B", display: "inline-flex", alignItems: "center", transition: "color 0.15s ease" }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = "var(--blue)")}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = "#64748B")}
-            >
-              <IcoYouTube />
-            </a>
           </div>
         </div>
       </div>

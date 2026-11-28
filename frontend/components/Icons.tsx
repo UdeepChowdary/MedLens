@@ -18,8 +18,8 @@ export const IcoCheck = ({ size = 14, color = "#10B981" }: { size?: number; colo
   </svg>
 );
 
-export const IcoX = ({ size = 14 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#DC2626" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+export const IcoX = ({ size = 14, color = "#DC2626" }: { size?: number; color?: string } = {}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
   </svg>
 );

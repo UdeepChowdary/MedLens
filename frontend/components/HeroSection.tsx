@@ -28,7 +28,6 @@ const HeroPhoneShowcase = () => {
 export const HeroSection = () => {
   const { user } = useAuth();
   const scannerHref = user ? "/dashboard/scan" : "/login?redirect=/dashboard/scan";
-  const compareHref = user ? "/dashboard/compare" : "/login?redirect=/dashboard/compare";
 
   return (
     <section style={{ paddingTop: 104, paddingBottom: 72, position: "relative", overflow: "hidden", background: "var(--bg)", borderBottom: "1px solid var(--border)" }}>
@@ -37,58 +36,39 @@ export const HeroSection = () => {
           
           {/* Left Content Column */}
           <div style={{ maxWidth: 540 }}>
-            {/* Clinical Badge */}
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 8,
-                padding: "5px 12px",
-                background: "var(--blue-dim)",
-                border: "1px solid var(--blue-border)",
-                borderRadius: 6,
-                marginBottom: 16,
-              }}
-            >
-              <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--blue)" }} />
-              <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, fontWeight: 700, color: "var(--blue)", letterSpacing: "0.04em" }}>
-                PHARMACEUTICAL COMPOSITION &amp; SAFETY INTELLIGENCE
-              </span>
-            </div>
-
-            {/* Precise, Non-Vague Clinical H1 */}
+            {/* Precise Clinical H1 */}
             <h1
               style={{
                 fontFamily: "var(--font-heading)",
-                fontSize: "clamp(34px, 3.8vw, 48px)",
+                fontSize: "clamp(32px, 3.8vw, 48px)",
                 fontWeight: 800,
                 letterSpacing: "-0.03em",
                 lineHeight: 1.15,
                 marginBottom: 16,
-                color: "#0F172A",
+                color: "var(--text-primary)",
               }}
             >
               Verify Active Pharmaceutical Salts &amp; Personal Safety
             </h1>
 
             <p style={{ fontFamily: "var(--font-body)", fontSize: 16, lineHeight: 1.7, color: "var(--text-secondary)", marginBottom: 28 }}>
-              Extract active therapeutic chemicals, identify formulation binders, cross-reference official pharmacopeias, and check personal allergy and disease contraindications with optional BYOK Gemini AI.
+              Extract active therapeutic chemicals, identify formulation binders, cross-reference official pharmacopeias, and check personal allergy and condition contraindications.
             </p>
 
             {/* 3-Pillar Technical Workflow */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 28 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 10, marginBottom: 28 }}>
               {[
-                { icon: <IcoScan size={18} />, step: "1. Capture", desc: "Strip, carton, or vial" },
-                { icon: <IcoBrain size={18} />, step: "2. Normalize", desc: "Canonical INN salts" },
-                { icon: <IcoShield size={18} />, step: "3. Personalize", desc: "Allergies & conditions" },
+                { icon: <IcoScan size={18} color="var(--blue)" />, step: "1. Capture", desc: "Strip, carton, or vial" },
+                { icon: <IcoBrain size={18} color="var(--blue)" />, step: "2. Normalize", desc: "Canonical INN salts" },
+                { icon: <IcoShield size={18} color="var(--blue)" />, step: "3. Personalize", desc: "Allergies & conditions" },
               ].map((vp) => (
                 <div
                   key={vp.step}
                   style={{
-                    background: "#FFFFFF",
+                    background: "var(--card-bg)",
                     border: "1px solid var(--border)",
-                    borderRadius: 8,
-                    padding: "12px 10px",
+                    borderRadius: 10,
+                    padding: "12px",
                     display: "flex",
                     flexDirection: "column",
                     gap: 8,
@@ -99,7 +79,7 @@ export const HeroSection = () => {
                     style={{
                       width: 32,
                       height: 32,
-                      borderRadius: 6,
+                      borderRadius: 8,
                       background: "var(--blue-dim)",
                       display: "flex",
                       alignItems: "center",
@@ -110,10 +90,10 @@ export const HeroSection = () => {
                     {vp.icon}
                   </div>
                   <div>
-                    <div style={{ fontFamily: "var(--font-heading)", fontSize: 13, fontWeight: 700, color: "#0F172A", marginBottom: 2 }}>
+                    <div style={{ fontFamily: "var(--font-heading)", fontSize: 13.5, fontWeight: 700, color: "var(--text-primary)", marginBottom: 2 }}>
                       {vp.step}
                     </div>
-                    <div style={{ fontFamily: "var(--font-body)", fontSize: 11, color: "var(--text-secondary)", lineHeight: 1.35 }}>
+                    <div style={{ fontFamily: "var(--font-body)", fontSize: 11.5, color: "var(--text-secondary)", lineHeight: 1.35 }}>
                       {vp.desc}
                     </div>
                   </div>
@@ -123,11 +103,11 @@ export const HeroSection = () => {
 
             {/* Action CTAs */}
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
-              <Link href={scannerHref} className="btn-primary" style={{ fontSize: 14.5, padding: "12px 24px", borderRadius: 6, textDecoration: "none" }}>
+              <Link href={scannerHref} className="btn-primary" style={{ fontSize: 14.5, padding: "12px 24px", borderRadius: 8, textDecoration: "none" }}>
                 Launch Scanner <IcoArrow />
               </Link>
-              <Link href={compareHref} className="btn-secondary" style={{ fontSize: 14.5, padding: "12px 22px", borderRadius: 6, textDecoration: "none" }}>
-                Compare by Disease
+              <Link href="/demo" className="btn-secondary" style={{ fontSize: 14.5, padding: "12px 22px", borderRadius: 8, textDecoration: "none" }}>
+                View Sample Report
               </Link>
             </div>
 

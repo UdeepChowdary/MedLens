@@ -13,13 +13,12 @@ export const WhyMedLensSection = () => {
   ];
 
   return (
-    <section id="why-medlens" style={{ padding: "80px 0", background: "#ffffff", borderTop: "1px solid var(--border)" }}>
+    <section id="why-medlens" style={{ padding: "80px 0", background: "var(--bg)", borderTop: "1px solid var(--border)" }}>
       <div className="container">
         <div style={{ marginBottom: 40 }}>
           <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
             <div>
-              <span className="section-label" style={{ marginBottom: 8, display: "block" }}>Why MedLens</span>
-              <h2 style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(26px, 3.5vw, 40px)", fontWeight: 800, letterSpacing: "-0.02em", marginBottom: 10, color: "#0F172A" }}>
+              <h2 style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(26px, 3.5vw, 40px)", fontWeight: 800, letterSpacing: "-0.02em", marginBottom: 10, color: "var(--text-primary)" }}>
                 Built for Zero-Tolerance Medicine Verification
               </h2>
               <p style={{ fontFamily: "var(--font-body)", fontSize: 16, color: "var(--text-secondary)", maxWidth: 520 }}>
@@ -33,11 +32,11 @@ export const WhyMedLensSection = () => {
         </div>
 
         {/* Two-Column Synchronized Comparison */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 24 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 24 }}>
           {/* General AI (Left, Light) */}
           <div className="card" style={{ padding: 26 }}>
             <div style={{ minHeight: 80, display: "flex", flexDirection: "column", justifyContent: "center", marginBottom: 20, borderBottom: "1px solid var(--border)", paddingBottom: 14 }}>
-              <div style={{ fontFamily: "var(--font-heading)", fontSize: 18, fontWeight: 800, color: "#0F172A", marginBottom: 4 }}>
+              <div style={{ fontFamily: "var(--font-heading)", fontSize: 18, fontWeight: 800, color: "var(--text-primary)", marginBottom: 4 }}>
                 Generic Chatbots
               </div>
               <div style={{ fontFamily: "var(--font-body)", fontSize: 13, color: "var(--text-muted)" }}>
@@ -46,7 +45,7 @@ export const WhyMedLensSection = () => {
             </div>
             {tableRows.map((row) => (
               <div key={row.label} style={{ paddingBottom: 12, marginBottom: 12, borderBottom: "1px solid var(--border)", display: "grid", gridTemplateColumns: "100px 1fr", gap: 12 }}>
-                <div style={{ fontFamily: "var(--font-heading)", fontSize: 12.5, fontWeight: 700, color: "#0F172A" }}>{row.label}</div>
+                <div style={{ fontFamily: "var(--font-heading)", fontSize: 12.5, fontWeight: 700, color: "var(--text-primary)" }}>{row.label}</div>
                 <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
                   <span style={{ marginTop: 2, flexShrink: 0 }}><IcoX size={14} /></span>
                   <span style={{ fontFamily: "var(--font-body)", fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.45 }}>{row.ai}</span>

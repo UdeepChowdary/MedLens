@@ -44,8 +44,7 @@ export const BrandComparisonSection = () => {
       <div className="container">
         <div style={{ marginBottom: 36, display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 16 }}>
           <div>
-            <span className="section-label" style={{ marginBottom: 8, display: "block" }}>Brand Comparison</span>
-            <h2 style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(26px, 3.5vw, 40px)", fontWeight: 800, letterSpacing: "-0.02em", marginBottom: 10, color: "#0F172A" }}>
+            <h2 style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(26px, 3.5vw, 40px)", fontWeight: 800, letterSpacing: "-0.02em", marginBottom: 10, color: "var(--text-primary)" }}>
               Compare Medicine Brands &amp; Generic Substitutes
             </h2>
             <p style={{ fontFamily: "var(--font-body)", fontSize: 16, color: "var(--text-secondary)", maxWidth: 640 }}>
@@ -59,7 +58,7 @@ export const BrandComparisonSection = () => {
             style={{
               padding: "10px 18px",
               fontSize: 13.5,
-              borderRadius: 6,
+              borderRadius: 8,
               textDecoration: "none",
               display: "inline-flex",
               alignItems: "center",
@@ -77,12 +76,13 @@ export const BrandComparisonSection = () => {
           {pairs.map((p, idx) => (
             <button
               key={p.title}
+              type="button"
               onClick={() => setSelectedPair(idx)}
               style={{
                 padding: "9px 16px",
-                borderRadius: 6,
+                borderRadius: 8,
                 border: selectedPair === idx ? "1.5px solid var(--blue)" : "1px solid var(--border)",
-                background: selectedPair === idx ? "var(--blue)" : "#fff",
+                background: selectedPair === idx ? "var(--blue)" : "var(--card-bg)",
                 color: selectedPair === idx ? "#fff" : "var(--text-primary)",
                 fontFamily: "var(--font-heading)",
                 fontSize: 13.5,
@@ -101,11 +101,11 @@ export const BrandComparisonSection = () => {
         <div key={selectedPair} className="tab-content-enter">
           {/* Savings & Clinical Delta Strip */}
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
-            <div style={{ padding: "5px 12px", borderRadius: 6, background: "#DCFCE7", border: "1px solid #86EFAC", color: "#166534", fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <IcoCheck size={12} color="#166534" /> {curr.savingsPill}
+            <div style={{ padding: "5px 12px", borderRadius: 6, background: "var(--surface-green)", border: "1px solid var(--border-green)", color: "var(--green)", fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <IcoCheck size={12} color="var(--green)" /> {curr.savingsPill}
             </div>
-            <div style={{ padding: "5px 12px", borderRadius: 6, background: "var(--surface-blue)", border: "1px solid var(--blue-border)", color: "#1E40AF", fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <IcoShield size={12} color="#1E40AF" /> {curr.allergyCheck}
+            <div style={{ padding: "5px 12px", borderRadius: 6, background: "var(--surface-blue)", border: "1px solid var(--blue-border)", color: "var(--blue)", fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <IcoShield size={12} color="var(--blue)" /> {curr.allergyCheck}
             </div>
           </div>
 
@@ -114,40 +114,40 @@ export const BrandComparisonSection = () => {
             {/* Brand A */}
             <div className="card" style={{ padding: 24 }}>
               <span style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--blue)", fontWeight: 700, textTransform: "uppercase" }}>Brand A (Prescribed)</span>
-              <h3 style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 800, color: "#0F172A", margin: "4px 0" }}>{curr.brandA.name}</h3>
+              <h3 style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 800, color: "var(--text-primary)", margin: "4px 0" }}>{curr.brandA.name}</h3>
               <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 16 }}>Mfg: {curr.brandA.maker}</p>
               <div style={{ padding: "10px 12px", borderRadius: 8, background: "var(--surface-alt)", marginBottom: 12 }}>
                 <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Active Salt &amp; Strength</div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: "#0F172A", fontFamily: "var(--font-mono)" }}>{curr.brandA.salt} {curr.brandA.strength}</div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>{curr.brandA.salt} {curr.brandA.strength}</div>
               </div>
               <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginBottom: 8 }}>Binders: {curr.brandA.binders}</div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "#0F172A" }}>Market Price: {curr.brandA.price}</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>Market Price: {curr.brandA.price}</div>
             </div>
 
             {/* Brand B */}
             <div className="card" style={{ padding: 24 }}>
               <span style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--green)", fontWeight: 700, textTransform: "uppercase" }}>Brand B (Generic Substitute)</span>
-              <h3 style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 800, color: "#0F172A", margin: "4px 0" }}>{curr.brandB.name}</h3>
+              <h3 style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 800, color: "var(--text-primary)", margin: "4px 0" }}>{curr.brandB.name}</h3>
               <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 16 }}>Mfg: {curr.brandB.maker}</p>
               <div style={{ padding: "10px 12px", borderRadius: 8, background: "var(--surface-alt)", marginBottom: 12 }}>
                 <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Active Salt &amp; Strength</div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: "#0F172A", fontFamily: "var(--font-mono)" }}>{curr.brandB.salt} {curr.brandB.strength}</div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>{curr.brandB.salt} {curr.brandB.strength}</div>
               </div>
               <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginBottom: 8 }}>Binders: {curr.brandB.binders}</div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "#0F172A" }}>Market Price: {curr.brandB.price}</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>Market Price: {curr.brandB.price}</div>
             </div>
           </div>
 
           {/* Verdict Banner */}
           <div style={{ padding: "18px 22px", borderRadius: 12, background: "var(--surface-blue)", border: "1px solid var(--blue-border)", display: "flex", alignItems: "flex-start", gap: 14 }}>
-            <div style={{ width: 28, height: 28, borderRadius: "50%", background: "#10B981", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 2 }}>
+            <div style={{ width: 28, height: 28, borderRadius: "50%", background: "var(--green)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 2 }}>
               <IcoCheck size={14} color="#fff" />
             </div>
             <div>
-              <div style={{ fontFamily: "var(--font-heading)", fontSize: 14, fontWeight: 700, color: "#1E3A8A", marginBottom: 3 }}>
+              <div style={{ fontFamily: "var(--font-heading)", fontSize: 14, fontWeight: 700, color: "var(--text-primary)", marginBottom: 3 }}>
                 MedLens Verdict: {curr.savingsPill.split("•")[0].trim()}
               </div>
-              <p style={{ fontFamily: "var(--font-body)", fontSize: 13.5, color: "#334155", lineHeight: 1.5 }}>
+              <p style={{ fontFamily: "var(--font-body)", fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
                 {curr.verdict}
               </p>
             </div>
@@ -159,7 +159,7 @@ export const BrandComparisonSection = () => {
           style={{
             marginTop: 28,
             padding: "20px 24px",
-            background: "#ffffff",
+            background: "var(--card-bg)",
             borderRadius: 12,
             border: "1px solid var(--border)",
             display: "flex",
@@ -167,7 +167,7 @@ export const BrandComparisonSection = () => {
             justifyContent: "space-between",
             flexWrap: "wrap",
             gap: 16,
-            boxShadow: "0 2px 4px rgba(0,0,0,0.02)",
+            boxShadow: "var(--shadow-sm)",
           }}
         >
           <div>

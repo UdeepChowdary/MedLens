@@ -2,10 +2,9 @@ import React from "react";
 import { IcoHelpCircle } from "./Icons";
 
 export const ProblemSection = () => (
-  <section style={{ padding: "80px 0", background: "#ffffff", borderTop: "1px solid var(--border)" }}>
+  <section style={{ padding: "80px 0", background: "var(--bg)", borderTop: "1px solid var(--border)" }}>
     <div className="container">
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 48, alignItems: "center" }}>
-        
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 48, alignItems: "center" }}>
         {/* Left Column: Context & Pain Points */}
         <div>
           <h2
@@ -15,13 +14,13 @@ export const ProblemSection = () => (
               fontWeight: 800,
               letterSpacing: "-0.02em",
               marginBottom: 16,
-              color: "#0F172A",
+              color: "var(--text-primary)",
             }}
           >
             Medicine packaging is built for chemists, not patients.
           </h2>
           <p style={{ fontFamily: "var(--font-body)", fontSize: 15.5, color: "var(--text-secondary)", lineHeight: 1.75, marginBottom: 22 }}>
-            Medicine boxes are packed with chemical abbreviations, strength ratios, excipients, and regulatory warnings that make it nearly impossible to quickly know what is actually inside your pill.
+            Blister packs are dense with chemical salt ratios, pharmacopeia abbreviations, excipients, and Schedule H warnings that make it hard to know what is actually inside your tablet.
           </p>
 
           {/* Pain Point Questions */}
@@ -30,9 +29,9 @@ export const ProblemSection = () => (
               <IcoHelpCircle size={16} color="var(--blue)" />
             </div>
             {[
-              "\"What is the active therapeutic chemical vs. inactive binder?\"",
-              "\"Is this substitute brand the exact same salt as my prescription?\"",
-              "\"Why does the packaging say 'Excipients q.s.'?\"",
+              '"What is the active therapeutic chemical vs. inactive binder?"',
+              '"Is this substitute brand the exact same salt as my prescription?"',
+              '"Does this antibiotic contain Penicillin or conflict with my allergies?"',
             ].map((q) => (
               <div key={q} style={{ display: "flex", gap: 8, marginBottom: 8 }}>
                 <span style={{ color: "var(--blue)", fontSize: 14, flexShrink: 0 }}>•</span>
@@ -43,7 +42,7 @@ export const ProblemSection = () => (
 
           {/* Tag Pills */}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {["Chemical INN Salts", "Dosage Strengths", "Excipients q.s.", "Schedule H Warnings", "Bioequivalence Parity"].map((tag) => (
+            {["Chemical INN Salts", "Dosage Ratios", "Excipients q.s.", "Schedule H Warnings", "Bioequivalence"].map((tag) => (
               <span
                 key={tag}
                 style={{
@@ -53,7 +52,7 @@ export const ProblemSection = () => (
                   fontFamily: "var(--font-mono)",
                   fontSize: 11.5,
                   color: "var(--text-secondary)",
-                  background: "#fff",
+                  background: "var(--card-bg)",
                 }}
               >
                 {tag}
@@ -62,46 +61,54 @@ export const ProblemSection = () => (
           </div>
         </div>
 
-        {/* Right Column: Real Medicine Packaging Image */}
+        {/* Right Column: Authentic Prescription Blister Strip */}
         <div style={{ position: "relative", display: "flex", justifyContent: "center", alignItems: "center" }}>
           <div
             style={{
               borderRadius: 18,
               overflow: "hidden",
               border: "1px solid var(--border)",
-              boxShadow: "0 16px 40px rgba(15, 23, 42, 0.08)",
-              background: "#FFFFFF",
-              maxWidth: 400,
+              boxShadow: "var(--shadow-lg)",
+              background: "var(--card-bg)",
+              maxWidth: 430,
               width: "100%",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "center", alignItems: "center", background: "#FFFFFF", padding: "12px 12px 4px" }}>
+            <div style={{ display: "flex", justifyContent: "center", alignItems: "center", background: "var(--surface)", padding: "14px" }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/c7f09fc4-8342-46ba-9471-3e4158342213.png"
-                alt="Pure Nutrition Multivitamin formulation label showing complex ingredients, active salts, and excipients"
+                src="/samples/augmentin_625.jpg"
+                alt="Augmentin 625 Duo prescription blister strip showing dual-salt composition and Schedule H warnings"
                 style={{
-                  maxHeight: 390,
-                  maxWidth: "100%",
-                  height: "auto",
-                  width: "auto",
+                  maxHeight: 280,
+                  width: "100%",
+                  borderRadius: 10,
                   display: "block",
-                  objectFit: "contain",
+                  objectFit: "cover",
                 }}
               />
             </div>
-            <div style={{ padding: "14px 18px", background: "var(--surface-alt)", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-              <div>
-                <div style={{ fontFamily: "var(--font-heading)", fontSize: 13.5, fontWeight: 700, color: "#0F172A" }}>
-                  Pure Nutrition Multivitamin
+            <div style={{ padding: "16px 18px", background: "var(--surface-alt)", borderTop: "1px solid var(--border)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                <div>
+                  <div style={{ fontFamily: "var(--font-heading)", fontSize: 14, fontWeight: 700, color: "var(--text-primary)" }}>
+                    Augmentin 625 Duo (Blister Strip)
+                  </div>
+                  <div style={{ fontFamily: "var(--font-body)", fontSize: 12, color: "var(--text-secondary)" }}>
+                    Amoxicillin 500 mg + Clavulanic Acid 125 mg
+                  </div>
                 </div>
-                <div style={{ fontFamily: "var(--font-body)", fontSize: 12, color: "var(--text-secondary)" }}>
-                  Dense formulation panel • Active salts, RDA% & Excipients
+                <span style={{ padding: "4px 10px", borderRadius: 6, background: "var(--red-dim)", border: "1px solid var(--border-red)", color: "var(--red)", fontSize: 11, fontWeight: 700, fontFamily: "var(--font-mono)" }}>
+                  Penicillin Class
+                </span>
+              </div>
+
+              <div className="schedule-h-box" style={{ marginBottom: 0 }}>
+                <div className="schedule-h-title">Schedule H Prescription Drug — Caution</div>
+                <div className="schedule-h-text">
+                  Not to be sold by retail without the prescription of a Registered Medical Practitioner.
                 </div>
               </div>
-              <span style={{ padding: "4px 10px", borderRadius: 6, background: "#FEF2F2", border: "1px solid #FECACA", color: "#DC2626", fontSize: 11, fontWeight: 700, fontFamily: "var(--font-mono)" }}>
-                Hard-to-Read Label
-              </span>
             </div>
           </div>
         </div>

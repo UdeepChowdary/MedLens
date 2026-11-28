@@ -80,15 +80,15 @@ function LoginForm() {
       style={{
         width: "100%",
         maxWidth: "420px",
-        backgroundColor: "white",
-        padding: "40px",
+        backgroundColor: "var(--card-bg)",
+        padding: "36px 32px",
         borderRadius: "16px",
         boxShadow: "var(--shadow-md)",
         border: "1px solid var(--border)",
       }}
     >
       <div style={{ textAlign: "center", marginBottom: "28px" }}>
-        <h1 style={{ fontSize: "26px", fontWeight: "bold", marginBottom: "6px", color: "var(--text-primary)" }}>
+        <h1 style={{ fontSize: "26px", fontWeight: 700, marginBottom: "6px", color: "var(--text-primary)" }}>
           {isSignUp ? "Create MedLens Account" : "Welcome to MedLens"}
         </h1>
         <p style={{ color: "var(--text-secondary)", fontSize: "14px" }}>
@@ -104,28 +104,29 @@ function LoginForm() {
               display: "inline-block",
               marginTop: "10px",
               padding: "4px 10px",
-              backgroundColor: "#eff6ff",
+              backgroundColor: "var(--surface-blue)",
               borderRadius: "9999px",
               fontSize: "12px",
               fontWeight: 500,
-              color: "#2563eb",
-              border: "1px solid #bfdbfe",
+              color: "var(--blue)",
+              border: "1px solid var(--blue-border)",
             }}
           >
-            ⚡ Offline / Demo Mode Active
+            Local Demo Mode Active
           </div>
         )}
       </div>
 
       {errorMsg && (
         <div
+          role="alert"
           style={{
             marginBottom: "20px",
             padding: "12px 16px",
             borderRadius: "8px",
-            backgroundColor: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#dc2626",
+            backgroundColor: "var(--red-dim)",
+            border: "1px solid var(--border-red)",
+            color: "var(--red)",
             fontSize: "13px",
             lineHeight: "1.4",
           }}
@@ -148,14 +149,13 @@ function LoginForm() {
           padding: "12px 16px",
           borderRadius: "8px",
           border: "1px solid var(--border)",
-          backgroundColor: "white",
+          backgroundColor: "var(--card-bg)",
           color: "var(--text-primary)",
           fontWeight: 500,
           fontSize: "14px",
           cursor: googleLoading ? "wait" : "pointer",
-          transition: "all 0.15s ease",
+          transition: "background-color 0.15s ease",
         }}
-        className="hover:bg-gray-50 focus:outline-none"
       >
         <svg width="18" height="18" viewBox="0 0 24 24">
           <path
@@ -198,6 +198,7 @@ function LoginForm() {
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         <div>
           <label
+            htmlFor="login-email"
             style={{
               display: "block",
               fontSize: "13px",
@@ -209,6 +210,7 @@ function LoginForm() {
             Email Address
           </label>
           <input
+            id="login-email"
             type="email"
             placeholder="you@example.com"
             value={email}
@@ -219,15 +221,16 @@ function LoginForm() {
               padding: "10px 14px",
               borderRadius: "8px",
               border: "1px solid var(--border)",
+              backgroundColor: "var(--input-bg)",
+              color: "var(--text-primary)",
               fontSize: "14px",
-              outline: "none",
             }}
-            className="focus:border-[var(--blue)] focus:ring-1 focus:ring-[var(--blue)]"
           />
         </div>
 
         <div>
           <label
+            htmlFor="login-password"
             style={{
               display: "block",
               fontSize: "13px",
@@ -239,6 +242,7 @@ function LoginForm() {
             Password
           </label>
           <input
+            id="login-password"
             type="password"
             placeholder="••••••••"
             value={password}
@@ -250,10 +254,10 @@ function LoginForm() {
               padding: "10px 14px",
               borderRadius: "8px",
               border: "1px solid var(--border)",
+              backgroundColor: "var(--input-bg)",
+              color: "var(--text-primary)",
               fontSize: "14px",
-              outline: "none",
             }}
-            className="focus:border-[var(--blue)] focus:ring-1 focus:ring-[var(--blue)]"
           />
         </div>
 
@@ -300,9 +304,9 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "var(--surface)" }}>
+    <main id="main-content" tabIndex={-1} style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "var(--surface)" }}>
       {/* Header */}
-      <header style={{ padding: "24px 32px", borderBottom: "1px solid var(--border)", backgroundColor: "white" }}>
+      <header style={{ padding: "20px 32px", borderBottom: "1px solid var(--border)", backgroundColor: "var(--card-bg)" }}>
         <Logo />
       </header>
 
@@ -314,7 +318,7 @@ export default function LoginPage() {
               style={{
                 width: "100%",
                 maxWidth: "420px",
-                backgroundColor: "white",
+                backgroundColor: "var(--card-bg)",
                 padding: "40px",
                 borderRadius: "16px",
                 textAlign: "center",

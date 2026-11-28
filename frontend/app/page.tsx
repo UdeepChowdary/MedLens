@@ -20,7 +20,7 @@ import { Footer } from "@/components/Footer";
    ============================================================ */
 export default function HomePage() {
   return (
-    <main>
+    <main id="main-content" tabIndex={-1}>
       <Navbar />
 
       {/* Hero section */}

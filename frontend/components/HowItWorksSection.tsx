@@ -17,8 +17,7 @@ export const HowItWorksSection = () => {
         <div style={{ marginBottom: 40 }}>
           <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
             <div>
-              <span className="section-label" style={{ marginBottom: 8, display: "block" }}>How It Works</span>
-              <h2 style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(26px, 3.5vw, 40px)", fontWeight: 800, letterSpacing: "-0.02em", marginBottom: 8, color: "#0F172A" }}>
+              <h2 style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(26px, 3.5vw, 40px)", fontWeight: 800, letterSpacing: "-0.02em", marginBottom: 8, color: "var(--text-primary)" }}>
                 From photo to verified report in 5 steps
               </h2>
               <p style={{ fontFamily: "var(--font-body)", fontSize: 16, color: "var(--text-secondary)", maxWidth: 520 }}>
@@ -44,7 +43,7 @@ export const HowItWorksSection = () => {
                     flexDirection: "column",
                     justifyContent: "space-between",
                     border: "1px solid var(--border)",
-                    background: "#FFFFFF",
+                    background: "var(--card-bg)",
                   }}
                 >
                   <div>
@@ -56,7 +55,7 @@ export const HowItWorksSection = () => {
                         </div>
                       </div>
                     </div>
-                    <div style={{ fontFamily: "var(--font-heading)", fontSize: 14.5, fontWeight: 700, marginBottom: 10, color: "#0F172A" }}>
+                    <div style={{ fontFamily: "var(--font-heading)", fontSize: 14.5, fontWeight: 700, marginBottom: 10, color: "var(--text-primary)" }}>
                       {step.label}
                     </div>
                     <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>

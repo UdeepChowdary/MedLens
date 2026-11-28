@@ -3,13 +3,14 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from "react";
 import {
   User,
-  onAuthStateChanged,
+  onIdTokenChanged,
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
 } from "firebase/auth";
 import { auth, googleProvider, isFirebaseConfigured } from "@/lib/firebase";
+import { clearStoredGeminiApiKey } from "@/lib/api";
 
 export interface MedLensUser {
   uid: string;
@@ -47,7 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (isFirebaseConfigured && auth) {
-      const unsubscribe = onAuthStateChanged(auth, async (firebaseUser: User | null) => {
+      const unsubscribe = onIdTokenChanged(auth, async (firebaseUser: User | null) => {
         if (firebaseUser) {
           setUser({
             uid: firebaseUser.uid,
@@ -56,7 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             photoURL: firebaseUser.photoURL,
             isAnonymous: firebaseUser.isAnonymous,
           });
-          // Cache session token for immediate synchronous header availability
+          // Sync refreshed ID token for immediate header availability
           try {
             const token = await firebaseUser.getIdToken();
             localStorage.setItem("medlens_auth_token", token);
@@ -74,15 +75,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return () => unsubscribe();
     } else {
       // Local development fallback session if Firebase keys are not yet populated
-      const localUser = localStorage.getItem("medlens_local_user");
-      if (localUser) {
+      const timer = setTimeout(() => {
         try {
-          setUser(JSON.parse(localUser));
+          const localUser = localStorage.getItem("medlens_local_user");
+          if (localUser) {
+            setUser(JSON.parse(localUser));
+          }
         } catch {
           setUser(null);
+        } finally {
+          setLoading(false);
         }
-      }
-      setLoading(false);
+      }, 0);
+      return () => clearTimeout(timer);
     }
   }, []);
 
@@ -135,6 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("medlens_local_user");
     localStorage.removeItem("medlens_auth_token");
     localStorage.removeItem("medlens_session_id");
+    clearStoredGeminiApiKey();
   };
 
   const getIdToken = async (): Promise<string | null> => {

@@ -28,6 +28,8 @@ interface AccessibilityContextType extends AccessibilitySettings {
   hasNativeVoice: (langCode: string) => boolean;
   getBestVoiceForLang: (langCode: string) => SpeechSynthesisVoice | undefined;
   activeVoiceName: string | null;
+  ttsNotice: string | null;
+  clearTtsNotice: () => void;
   resetDefaults: () => void;
 }
 
@@ -52,10 +54,12 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [activeVoiceName, setActiveVoiceName] = useState<string | null>(null);
+  const [ttsNotice, setTtsNotice] = useState<string | null>(null);
 
   const keepAliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const hasHydratedRef = useRef(false);
 
-  // 1. Populate system voices dynamically (handles async onvoiceschanged in Chromium/Edge/Safari)
+  // 1. Populate system voices dynamically
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
@@ -70,40 +74,42 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
       }
     };
 
-    populateVoices();
+    const initTimer = setTimeout(populateVoices, 0);
     window.speechSynthesis.onvoiceschanged = populateVoices;
-
-    // Retry once after 250ms for browsers that delay speech engine loading
-    const timer = setTimeout(populateVoices, 250);
+    const retryTimer = setTimeout(populateVoices, 250);
 
     return () => {
-      clearTimeout(timer);
+      clearTimeout(initTimer);
+      clearTimeout(retryTimer);
       if (window.speechSynthesis) {
         window.speechSynthesis.onvoiceschanged = null;
       }
     };
   }, []);
 
-  // 2. Load initial settings from localStorage
+  // 2. Load initial settings from localStorage asynchronously after mount
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("medlens_a11y");
-      if (saved) {
-        const parsed = JSON.parse(saved) as Partial<AccessibilitySettings>;
-        if (parsed.fontSize) setFontSizeState(parsed.fontSize);
-        if (parsed.contrastMode) setContrastModeState(parsed.contrastMode);
-        if (typeof parsed.dyslexicFont === "boolean") setDyslexicFontState(parsed.dyslexicFont);
-        if (typeof parsed.reducedMotion === "boolean") setReducedMotionState(parsed.reducedMotion);
-        if (parsed.speechLang) setSpeechLangState(parsed.speechLang);
-        if (parsed.speechRate) setSpeechRateState(parsed.speechRate);
-      } else {
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const timer = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem("medlens_a11y");
+        if (saved) {
+          const parsed = JSON.parse(saved) as Partial<AccessibilitySettings>;
+          if (parsed.fontSize) setFontSizeState(parsed.fontSize);
+          if (parsed.contrastMode) setContrastModeState(parsed.contrastMode);
+          if (typeof parsed.dyslexicFont === "boolean") setDyslexicFontState(parsed.dyslexicFont);
+          if (typeof parsed.reducedMotion === "boolean") setReducedMotionState(parsed.reducedMotion);
+          if (parsed.speechLang) setSpeechLangState(parsed.speechLang);
+          if (parsed.speechRate) setSpeechRateState(parsed.speechRate);
+        } else if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
           setReducedMotionState(true);
         }
+      } catch {
+        // Storage fallback
+      } finally {
+        hasHydratedRef.current = true;
       }
-    } catch {
-      // Storage fallback
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   // 3. Synchronize DOM classes whenever visual a11y preferences change
@@ -119,17 +125,10 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
     if (contrastMode === "high-contrast") root.classList.add("a11y-contrast-high");
     if (contrastMode === "dark-contrast") root.classList.add("a11y-contrast-dark");
 
-    if (dyslexicFont) {
-      root.classList.add("a11y-dyslexic");
-    } else {
-      root.classList.remove("a11y-dyslexic");
-    }
+    root.classList.toggle("a11y-dyslexic", dyslexicFont);
+    root.classList.toggle("a11y-reduced-motion", reducedMotion);
 
-    if (reducedMotion) {
-      root.classList.add("a11y-reduced-motion");
-    } else {
-      root.classList.remove("a11y-reduced-motion");
-    }
+    if (!hasHydratedRef.current) return;
 
     try {
       const toSave: AccessibilitySettings = {
@@ -166,15 +165,12 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
       };
       const targets = langNames[prefix] || [prefix];
 
-      // 1. Exact match e.g. hi-IN
       let match = voices.find((v) => v.lang.toLowerCase().replace("_", "-") === langCode.toLowerCase());
       if (match) return match;
 
-      // 2. Prefix match e.g. hi
       match = voices.find((v) => v.lang.toLowerCase().replace("_", "-").startsWith(prefix));
       if (match) return match;
 
-      // 3. Name match e.g. "Swara Online (Natural) - Hindi"
       match = voices.find((v) => {
         const vName = v.name.toLowerCase();
         return targets.some((t) => vName.includes(t));
@@ -184,37 +180,33 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
     [availableVoices]
   );
 
-  // Check if current device has a native TTS voice installed for the given language
   const hasNativeVoice = useCallback(
-    (langCode: string): boolean => {
-      return getBestVoiceForLang(langCode) !== undefined;
-    },
+    (langCode: string): boolean => getBestVoiceForLang(langCode) !== undefined,
     [getBestVoiceForLang]
   );
 
-  // Setters
   const setFontSize = (size: FontSizeOption) => setFontSizeState(size);
   const setContrastMode = (mode: ContrastOption) => setContrastModeState(mode);
   const setDyslexicFont = (enabled: boolean) => setDyslexicFontState(enabled);
   const setReducedMotion = (enabled: boolean) => setReducedMotionState(enabled);
   const setSpeechLang = (lang: string) => setSpeechLangState(lang);
   const setSpeechRate = (rate: number) => setSpeechRateState(rate);
+  const clearTtsNotice = useCallback(() => setTtsNotice(null), []);
 
-  // Text-To-Speech (Web Speech API) with cross-browser engine and fallback handling
   const speak = useCallback(
     (text: string, onEnd?: () => void, customLang?: string) => {
       if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-        alert("Text-to-speech is not supported by your browser.");
+        setTtsNotice("Text-to-speech is not supported by your current browser.");
         return;
       }
 
-      // Clear any prior keepalive
+      setTtsNotice(null);
+
       if (keepAliveRef.current) {
         clearInterval(keepAliveRef.current);
         keepAliveRef.current = null;
       }
 
-      // Cancel any ongoing speech and ensure synthesis is unpaused
       window.speechSynthesis.cancel();
       if (window.speechSynthesis.paused) {
         window.speechSynthesis.resume();
@@ -222,7 +214,6 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
 
       const targetLang = customLang || speechLang;
 
-      // Clean up markdown / symbols
       const cleanText = text
         .replace(/[*#_~`]/g, " ")
         .replace(/\[.*?\]/g, " ")
@@ -243,7 +234,6 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
         utterance.lang = matchedVoice.lang;
         setActiveVoiceName(matchedVoice.name);
       } else {
-        // Fallback: Use default system voice (usually English) to speak Romanized phonetic text
         utterance.lang = "en-US";
         const defaultVoice =
           voices.find((v) => v.default) ||
@@ -272,17 +262,16 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
         if (onEnd) onEnd();
       };
 
-      utterance.onerror = (e) => {
+      utterance.onerror = () => {
         if (keepAliveRef.current) {
           clearInterval(keepAliveRef.current);
           keepAliveRef.current = null;
         }
-        console.warn("[MedLens TTS] Speech error:", e);
         setIsSpeaking(false);
         setActiveVoiceName(null);
+        setTtsNotice("Audio playback was interrupted or unavailable on this device.");
       };
 
-      // Chromium keep-alive interval: Prevents browser garbage collection pausing long utterances (>15s)
       keepAliveRef.current = setInterval(() => {
         if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis.speaking) {
           window.speechSynthesis.pause();
@@ -290,7 +279,6 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
         }
       }, 9000);
 
-      // 40ms timeout ensures Chrome completes previous audio buffer teardown
       setTimeout(() => {
         window.speechSynthesis.speak(utterance);
         if (window.speechSynthesis.paused) {
@@ -320,6 +308,7 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
     setReducedMotionState(DEFAULT_SETTINGS.reducedMotion);
     setSpeechLangState(DEFAULT_SETTINGS.speechLang);
     setSpeechRateState(DEFAULT_SETTINGS.speechRate);
+    setTtsNotice(null);
     stopSpeaking();
   };
 
@@ -345,6 +334,8 @@ export const AccessibilityProvider = ({ children }: { children: React.ReactNode 
         hasNativeVoice,
         getBestVoiceForLang,
         activeVoiceName,
+        ttsNotice,
+        clearTtsNotice,
         resetDefaults,
       }}
     >

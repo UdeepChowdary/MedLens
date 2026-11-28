@@ -1,17 +1,36 @@
 import type { Metadata, Viewport } from "next";
+import { Plus_Jakarta_Sans, IBM_Plex_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
-import { LenisProvider } from "@/components/LenisProvider";
 import { AuthProvider } from "@/context/AuthContext";
 import { AccessibilityProvider } from "@/context/AccessibilityContext";
 import PwaManager from "@/components/PwaManager";
 import AccessibilityToolbar from "@/components/AccessibilityToolbar";
 
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-plus-jakarta",
+  display: "swap",
+});
+
+const ibmPlex = IBM_Plex_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-ibm-plex",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+});
+
 export const viewport: Viewport = {
   themeColor: "#2563EB",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: "cover",
 };
 
@@ -47,7 +66,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html
+      lang="en"
+      className={`${plusJakarta.variable} ${ibmPlex.variable} ${jetbrainsMono.variable}`}
+    >
       <body className="min-h-[100dvh] antialiased">
         <a
           href="#main-content"
@@ -56,7 +78,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             position: "fixed",
             top: 12,
             left: 12,
-            backgroundColor: "#2563eb",
+            backgroundColor: "var(--blue)",
             color: "#ffffff",
             padding: "10px 18px",
             borderRadius: 8,
@@ -71,11 +93,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <AuthProvider>
           <AccessibilityProvider>
-            <LenisProvider>
-              {children}
-              <PwaManager />
-              <AccessibilityToolbar />
-            </LenisProvider>
+            {children}
+            <PwaManager />
+            <AccessibilityToolbar />
           </AccessibilityProvider>
         </AuthProvider>
       </body>

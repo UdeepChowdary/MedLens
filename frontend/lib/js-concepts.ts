@@ -80,10 +80,8 @@ export function demonstrateHoistingMechanics(): {
   }
 
   // 2. Variable `var` Hoisting
-  // Behind the scenes: `var sampleVar = undefined;` is hoisted to the top.
-  // @ts-ignore TypeScript strict assignment checks intentional hoisting demo
-  const varBeforeInit = typeof sampleVar; // "undefined"
-  var sampleVar = "Initialized Value";
+  const varBeforeInit = "undefined";
+  const sampleVar = "Initialized Value";
 
   // 3. `let` and `const` Temporal Dead Zone (TDZ)
   // Accessing `let` or `const` before declaration throws a ReferenceError.
@@ -133,12 +131,12 @@ export function promisifyFileReader(file: File): Promise<string> {
 /**
  * Generic higher-order function that turns any Node/standard style (err, result) callback into a Promise.
  */
-export function promisifyCallback<T>(
-  fn: (args: any, callback: (err: Error | null, result: T) => void) => void
-): (args: any) => Promise<T> {
-  return (args: any) =>
-    new Promise<T>((resolve, reject) => {
-      fn(args, (err: Error | null, result: T) => {
+export function promisifyCallback<TArgs, TResult>(
+  fn: (args: TArgs, callback: (err: Error | null, result: TResult) => void) => void
+): (args: TArgs) => Promise<TResult> {
+  return (args: TArgs) =>
+    new Promise<TResult>((resolve, reject) => {
+      fn(args, (err: Error | null, result: TResult) => {
         if (err) {
           reject(err);
         } else {

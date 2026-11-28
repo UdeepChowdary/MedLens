@@ -15,7 +15,7 @@ export const CTASection = () => {
       id="scan"
       style={{
         padding: "44px 0 24px",
-        background: "#ffffff",
+        background: "var(--bg)",
       }}
     >
       <div className="container">
