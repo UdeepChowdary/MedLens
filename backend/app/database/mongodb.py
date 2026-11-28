@@ -92,11 +92,14 @@ class MongoFeedbackRepository:
         category: Optional[str] = None,
         skip: int = 0,
         limit: int = 50,
+        session_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Queries and lists documents with filtering and pagination (CRUD: READ)."""
         query: Dict[str, Any] = {}
         if category:
             query["category"] = category
+        if session_id is not None:
+            query["session_id"] = session_id
 
         if self._is_connected and self._collection is not None:
             try:
@@ -109,7 +112,8 @@ class MongoFeedbackRepository:
         # Fallback store
         matched = [
             d for d in self._in_memory_store.values()
-            if not category or d.get("category") == category
+            if (not category or d.get("category") == category)
+            and (session_id is None or d.get("session_id") == session_id)
         ]
         return [self._format_doc(d) for d in matched[skip : skip + limit]]
 

@@ -1,11 +1,14 @@
 """API endpoints for personalized clinical health analysis and BYOK Gemini API validation."""
 
+import asyncio
 import json
 from typing import Dict, Optional
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import get_current_session, verify_analysis_ownership
+from app.core.rate_limit import rate_limit
 from app.database.session import get_db
 from app.repositories.analysis_repository import AnalysisRepository
 from app.schemas.personalization import (
@@ -26,9 +29,13 @@ from app.services.rag.rag_service import ClinicalRAGService
 router = APIRouter()
 
 
-@router.post("", response_model=PersonalizeResponse)
+_ai_rate_limit = Depends(rate_limit("ai", "RATE_LIMIT_AI_PER_MINUTE"))
+
+
+@router.post("", response_model=PersonalizeResponse, dependencies=[_ai_rate_limit])
 async def personalize_analysis(
     request: PersonalizeRequest,
+    session_id: str = Depends(get_current_session),
     db: AsyncSession = Depends(get_db),
 ) -> PersonalizeResponse:
     """Evaluates a medication against patient allergies and medical conditions.
@@ -41,6 +48,8 @@ async def personalize_analysis(
     if request.analysis_id:
         repo = AnalysisRepository(db)
         record = await repo.get_by_id(request.analysis_id)
+        if record:
+            verify_analysis_ownership(record, session_id)
         if record and record.report_json:
             try:
                 data = json.loads(record.report_json)
@@ -61,19 +70,19 @@ async def personalize_analysis(
                 pass
 
     service = PersonalizationService()
-    return service.personalize(request=request, product_context=product_context)
+    return await asyncio.to_thread(service.personalize, request=request, product_context=product_context)
 
 
-@router.post("/verify-key", response_model=VerifyKeyResponse)
+@router.post("/verify-key", response_model=VerifyKeyResponse, dependencies=[_ai_rate_limit])
 async def verify_gemini_key(
     request: VerifyKeyRequest,
 ) -> VerifyKeyResponse:
     """Live validation of a user-supplied Gemini API key."""
     service = PersonalizationService()
-    return service.verify_gemini_key(api_key=request.gemini_api_key)
+    return await asyncio.to_thread(service.verify_gemini_key, api_key=request.gemini_api_key)
 
 
-@router.post("/chat/stream")
+@router.post("/chat/stream", dependencies=[_ai_rate_limit])
 async def stream_personalization_chat(
     request: ChatStreamRequest,
 ) -> StreamingResponse:
@@ -95,7 +104,7 @@ async def stream_personalization_chat(
     )
 
 
-@router.post("/agent/query", response_model=AgentQueryResponse)
+@router.post("/agent/query", response_model=AgentQueryResponse, dependencies=[_ai_rate_limit])
 async def query_clinical_agent_with_tools(
     request: AgentQueryRequest,
     db: AsyncSession = Depends(get_db),
@@ -113,7 +122,7 @@ async def query_clinical_agent_with_tools(
     return await agent.query_agent(request)
 
 
-@router.post("/rag/query", response_model=RAGQueryResponse)
+@router.post("/rag/query", response_model=RAGQueryResponse, dependencies=[_ai_rate_limit])
 async def query_clinical_rag(
     request: RAGQueryRequest,
 ) -> RAGQueryResponse:
@@ -124,4 +133,4 @@ async def query_clinical_rag(
     3. Synthesizes clinical explanation citing official pharmacopeia sources.
     """
     rag_service = ClinicalRAGService()
-    return rag_service.query_rag(request)
+    return await asyncio.to_thread(rag_service.query_rag, request)

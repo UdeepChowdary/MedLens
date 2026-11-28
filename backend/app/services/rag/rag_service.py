@@ -178,9 +178,28 @@ class ClinicalRAGService:
 
         # 1. Embed user query using dual-mode vectorizer
         query_vector = clinical_vector_store.embed_text(request.query, api_key=api_key)
+        used_online_vectors = False
 
-        # 2. Vector Store Retrieval: Cosine similarity search
-        scored_matches = clinical_vector_store.search(query_vector, top_k=top_k, threshold=0.05)
+        # 2. Vector Store Retrieval: only use online space when ALL chunks have matching online vectors
+        if api_key and api_key.strip().startswith("AIzaSy") and len(query_vector) != 512:
+            clinical_vector_store.ensure_online_embeddings(api_key=api_key)
+            if clinical_vector_store.has_all_matching_dimension(len(query_vector)):
+                scored_matches = clinical_vector_store.search(query_vector, top_k=top_k, threshold=0.05)
+                if scored_matches:
+                    used_online_vectors = True
+            else:
+                scored_matches = []
+        else:
+            scored_matches = clinical_vector_store.search(query_vector, top_k=top_k, threshold=0.05)
+
+        # Automatic fallback to 512d offline search if online embedding failed, was partial, or yielded 0 matches
+        if not used_online_vectors and len(query_vector) != 512:
+            logger.warning(
+                "Online RAG search incomplete or yielded 0 matched chunks for %sd query; falling back to 512d offline retrieval.",
+                len(query_vector),
+            )
+            offline_vector = _compute_offline_embedding(request.query)
+            scored_matches = clinical_vector_store.search(offline_vector, top_k=top_k, threshold=0.05)
 
         retrieved_schemas: List[RetrievedChunkSchema] = []
         for chunk, score in scored_matches:
@@ -233,11 +252,12 @@ class ClinicalRAGService:
                     ),
                 )
 
+                embedding_label = "text-embedding-004" if used_online_vectors else "offline-ngram-512d"
                 return RAGQueryResponse(
                     query=request.query,
                     answer=response.text or "Completed grounded clinical synthesis.",
                     retrieved_chunks=retrieved_schemas,
-                    model_used="gemini-2.5-flash + text-embedding-004 (RAG)",
+                    model_used=f"gemini-2.5-flash + {embedding_label} (RAG)",
                 )
             except Exception as exc:
                 logger.warning(f"Gemini RAG synthesis error: {exc}. Using deterministic clinical synthesizer.")

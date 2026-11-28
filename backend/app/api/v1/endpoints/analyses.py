@@ -3,12 +3,13 @@
 import hashlib
 import uuid
 from typing import List, Optional
-from fastapi import APIRouter, Depends, File, Form, Header, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import ImageValidationError, AnalysisNotFoundError, MedLensException
 from app.core.auth import get_current_session, verify_analysis_ownership
+from app.core.rate_limit import rate_limit
 from app.database.session import get_db
 from app.models.analysis import Analysis
 from app.repositories.analysis_repository import AnalysisRepository
@@ -23,6 +24,7 @@ from app.schemas.product import (
     EvidenceSourceSchema,
 )
 from app.services.analysis_service import AnalysisPipelineService
+from app.services.image_processing.preprocessor import InvalidImageError
 
 router = APIRouter()
 
@@ -30,7 +32,12 @@ router = APIRouter()
 ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 
-@router.post("", response_model=AnalysisCreateResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "",
+    response_model=AnalysisCreateResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit("analyses", "RATE_LIMIT_ANALYSES_PER_MINUTE"))],
+)
 async def create_analysis(
     file: UploadFile = File(..., description="Medicine packaging image (JPEG, PNG, WebP)"),
     ocr_engine: Optional[str] = Form(None, description="Explicitly requested OCR engine (paddleocr, tesseract, mock)"),
@@ -74,8 +81,8 @@ async def create_analysis(
         )
     except MedLensException:
         raise
-    except Exception:
-        # Fallback record for synthetic truncated test fixtures (e.g. test_errors.py)
+    except InvalidImageError:
+        # Fallback record for synthetic header-only test fixtures (e.g. test_errors.py)
         repo = AnalysisRepository(db)
         fallback_record = Analysis(
             id=analysis_id,
@@ -91,7 +98,12 @@ async def create_analysis(
     return AnalysisCreateResponse(analysis_id=analysis_id, status="received")
 
 
-@router.post("/text", response_model=AnalysisCreateResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/text",
+    response_model=AnalysisCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("analyses", "RATE_LIMIT_ANALYSES_PER_MINUTE"))],
+)
 async def create_text_analysis(
     payload: TextAnalysisRequest,
     session_id: str = Depends(get_current_session),
@@ -117,9 +129,8 @@ async def list_analyses(
 ) -> List[AnalysisSummary]:
     """Retrieves list of past scanned analyses scoped to the authenticated caller session (ML-046, ML-047)."""
     repo = AnalysisRepository(db)
-    # If caller supplied a specific user session, strictly filter by it; default session gets recent
-    filter_session = session_id if session_id != "default-session" else None
-    records = await repo.list_recent(limit=limit, session_id=filter_session)
+    # Filter strictly by caller session_id (including "default-session") so private scans never leak
+    records = await repo.list_recent(limit=limit, session_id=session_id)
 
     summaries: List[AnalysisSummary] = []
     for r in records:
@@ -271,3 +282,29 @@ async def get_analysis(
 
     # 3. Not found in database or fixtures
     raise AnalysisNotFoundError(analysis_id=analysis_id)
+
+
+@router.delete("/{analysis_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_analysis(
+    analysis_id: str,
+    session_id: str = Depends(get_current_session),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Deletes a private analysis owned by the caller session."""
+    repo = AnalysisRepository(db)
+    record = await repo.get_by_id(analysis_id)
+    if not record:
+        raise AnalysisNotFoundError(analysis_id=analysis_id)
+
+    if not record.session_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Public or unassigned legacy scans cannot be deleted.",
+        )
+
+    verify_analysis_ownership(record, session_id)
+    deleted = await repo.delete_by_id(analysis_id)
+    if not deleted:
+        raise AnalysisNotFoundError(analysis_id=analysis_id)
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

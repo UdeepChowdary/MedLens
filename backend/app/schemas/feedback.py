@@ -27,6 +27,7 @@ class FeedbackUpdate(BaseModel):
 class FeedbackResponse(BaseModel):
     """Structured response for MongoDB feedback document."""
     id: str = Field(..., description="MongoDB Document ID (_id hex string)")
+    session_id: Optional[str] = Field(None, description="Owning caller session ID")
     analysis_id: Optional[str] = None
     medicine_name: Optional[str] = None
     rating: int

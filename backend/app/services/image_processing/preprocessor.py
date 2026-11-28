@@ -15,6 +15,9 @@ from PIL import Image, ImageOps, ImageEnhance
 
 from app.schemas.image import ImageQualityReport
 
+# Hard pixel cap (25MP) to prevent decompression bombs exhausting Render's 512MB RAM
+MAX_IMAGE_PIXELS = 25_000_000
+
 
 class ImageProcessingError(Exception):
     """Base exception for image processing pipeline errors."""
@@ -74,10 +77,12 @@ class ImagePreprocessor:
         blur_threshold: float = 100.0,
         contrast_threshold: float = 20.0,
         max_dimension: int = 1600,
+        max_pixels: int = MAX_IMAGE_PIXELS,
     ):
         self.blur_threshold = blur_threshold
         self.contrast_threshold = contrast_threshold
         self.max_dimension = max_dimension
+        self.max_pixels = max_pixels
 
     def validate_magic_bytes(self, data: bytes) -> str:
         """Inspects magic header bytes to verify supported image formats."""
@@ -175,9 +180,17 @@ class ImagePreprocessor:
         detected_format = self.validate_magic_bytes(raw_bytes)
         sha256_hash = self.compute_sha256(raw_bytes)
 
-        # In-memory decoding
+        # In-memory decoding with decompression-bomb protection before loading pixels
         try:
             with Image.open(io.BytesIO(raw_bytes)) as pil_img:
+                width, height = pil_img.size
+                if width <= 0 or height <= 0:
+                    raise InvalidImageError("Image dimensions must be positive.")
+                if width * height > self.max_pixels:
+                    raise InvalidImageError(
+                        f"Image resolution {width}x{height} ({width * height:,} pixels) exceeds "
+                        f"maximum allowed limit of {self.max_pixels:,} pixels."
+                    )
                 # Load pixel data into memory before context manager closes
                 pil_img.load()
                 # Ensure RGB mode (handles RGBA, Palette, Grayscale cleanly)
@@ -185,6 +198,12 @@ class ImagePreprocessor:
                     img_rgb = pil_img.convert("RGB")
                 else:
                     img_rgb = pil_img.copy()
+        except InvalidImageError:
+            raise
+        except Image.DecompressionBombError as e:
+            raise InvalidImageError(
+                f"Image exceeds maximum safe pixel limit ({self.max_pixels:,} pixels): {e}"
+            ) from e
         except Exception as e:
             raise InvalidImageError(f"Failed to decode image payload: {e}") from e
 

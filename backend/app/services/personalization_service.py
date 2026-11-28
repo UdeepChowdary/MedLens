@@ -1,6 +1,7 @@
 """Service for personalized clinical health analysis and BYOK Gemini API integration."""
 
 import asyncio
+import inspect
 import json
 import logging
 import re
@@ -19,7 +20,7 @@ from app.schemas.personalization import (
 
 logger = logging.getLogger(__name__)
 
-GEMINI_MODELS = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash", "gemini-3.8-flash"]
+GEMINI_MODELS = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"]
 
 
 class PersonalizationService:
@@ -396,29 +397,54 @@ Patient Question:
 Please provide a clinically rigorous, personalized, and patient-safe answer to the question.
 """
 
-        # 1. If user provided a Gemini API Key, stream live from Gemini models
+        # 1. If user provided a Gemini API Key, stream live from Gemini models without blocking event loop
         if api_key:
+            _stream_end = object()
             for model in GEMINI_MODELS:
                 try:
                     client = genai.Client(api_key=api_key)
-                    # Use Google GenAI streaming API
-                    stream = client.models.generate_content_stream(
-                        model=model,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(
-                            system_instruction=system_instruction,
-                            temperature=0.3,
-                        ),
+                    config = types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=0.3,
                     )
-
+                    aio_models = getattr(getattr(client, "aio", None), "models", None)
                     streamed_any = False
-                    for chunk in stream:
-                        text_part = chunk.text or ""
-                        if text_part:
-                            streamed_any = True
-                            event_data = json.dumps({"chunk": text_part, "done": False, "model": model})
-                            yield f"data: {event_data}\n\n"
-                            await asyncio.sleep(0.01)
+
+                    if aio_models is not None and hasattr(aio_models, "generate_content_stream"):
+                        async_stream = aio_models.generate_content_stream(
+                            model=model,
+                            contents=prompt,
+                            config=config,
+                        )
+                        if inspect.isawaitable(async_stream):
+                            async_stream = await async_stream
+                        async for chunk in async_stream:
+                            text_part = getattr(chunk, "text", None) or ""
+                            if text_part:
+                                streamed_any = True
+                                event_data = json.dumps({"chunk": text_part, "done": False, "model": model})
+                                yield f"data: {event_data}\n\n"
+                    else:
+                        sync_stream = await asyncio.to_thread(
+                            client.models.generate_content_stream,
+                            model=model,
+                            contents=prompt,
+                            config=config,
+                        )
+                        sync_iter = iter(sync_stream)
+                        try:
+                            while True:
+                                chunk = await asyncio.to_thread(next, sync_iter, _stream_end)
+                                if chunk is _stream_end:
+                                    break
+                                text_part = getattr(chunk, "text", None) or ""
+                                if text_part:
+                                    streamed_any = True
+                                    event_data = json.dumps({"chunk": text_part, "done": False, "model": model})
+                                    yield f"data: {event_data}\n\n"
+                        finally:
+                            if hasattr(sync_iter, "close"):
+                                sync_iter.close()
 
                     if streamed_any:
                         yield f"data: {json.dumps({'chunk': '', 'done': True, 'model': model})}\n\n"

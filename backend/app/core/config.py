@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     MONGODB_URL: str = "mongodb://localhost:27017"
     MONGODB_DB_NAME: str = "medlens_nosql"
     FIREBASE_PROJECT_ID: str = "medlens-8e318"
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_ANALYSES_PER_MINUTE: int = 20
+    RATE_LIMIT_AI_PER_MINUTE: int = 30
+    RATE_LIMIT_FEEDBACK_PER_MINUTE: int = 30
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

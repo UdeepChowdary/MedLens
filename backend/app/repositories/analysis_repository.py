@@ -52,3 +52,12 @@ class AnalysisRepository:
 
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def delete_by_id(self, analysis_id: str) -> bool:
+        """Deletes an analysis record and its cascaded child rows."""
+        record = await self.get_by_id(analysis_id)
+        if not record:
+            return False
+        await self.session.delete(record)
+        await self.session.commit()
+        return True

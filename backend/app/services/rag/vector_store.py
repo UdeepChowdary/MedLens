@@ -7,10 +7,13 @@ Implements:
 4. Minimal memory overhead (<2MB RAM) ensuring stability on Render 512MB tier.
 """
 
-import math
 import hashlib
-from typing import List, Dict, Any, Tuple, Optional
+import logging
+import math
+from typing import Any, List, Optional, Tuple
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 
 class MonographChunk(BaseModel):
@@ -22,6 +25,24 @@ class MonographChunk(BaseModel):
     section: str
     text: str
     embedding: List[float] = []
+    online_embedding: Optional[List[float]] = None
+
+
+def _l2_normalize(vec: List[float]) -> List[float]:
+    """Normalizes a vector to unit L2 length."""
+    norm = math.sqrt(sum(v * v for v in vec))
+    return [v / norm for v in vec] if norm > 0.0 else list(vec)
+
+
+def _extract_embedding_values(response: Any) -> Optional[List[float]]:
+    """Extracts and L2-normalizes embedding values from google.genai embed_content responses."""
+    single = getattr(response, "embedding", None)
+    if single is not None and getattr(single, "values", None):
+        return _l2_normalize([float(v) for v in single.values])
+    batch = getattr(response, "embeddings", None)
+    if batch and len(batch) > 0 and getattr(batch[0], "values", None):
+        return _l2_normalize([float(v) for v in batch[0].values])
+    return None
 
 
 def _compute_offline_embedding(text: str, dim: int = 512) -> List[float]:
@@ -81,11 +102,16 @@ class ClinicalVectorStore:
         section: str,
         text: str,
         embedding: Optional[List[float]] = None,
+        online_embedding: Optional[List[float]] = None,
     ) -> MonographChunk:
-        """Adds a chunk to the vector store with automatic embedding if omitted."""
+        """Adds a chunk to the vector store with automatic offline embedding if omitted."""
         if not embedding:
             full_context = f"{medicine_name} {section} {text}"
             embedding = _compute_offline_embedding(full_context)
+        else:
+            embedding = _l2_normalize(embedding)
+
+        normalized_online = _l2_normalize(online_embedding) if online_embedding else None
 
         chunk = MonographChunk(
             chunk_id=chunk_id,
@@ -95,9 +121,29 @@ class ClinicalVectorStore:
             section=section,
             text=text.strip(),
             embedding=embedding,
+            online_embedding=normalized_online,
         )
         self.chunks.append(chunk)
         return chunk
+
+    @staticmethod
+    def _select_chunk_vector(chunk: MonographChunk, target_dim: int) -> Optional[List[float]]:
+        """Selects the chunk vector matching target_dim so online/offline spaces never collide."""
+        if chunk.online_embedding and len(chunk.online_embedding) == target_dim:
+            return chunk.online_embedding
+        if chunk.embedding and len(chunk.embedding) == target_dim:
+            return chunk.embedding
+        return None
+
+    def has_matching_dimension(self, target_dim: int) -> bool:
+        """Returns True if at least one stored chunk has a vector matching target_dim."""
+        return any(self._select_chunk_vector(chunk, target_dim) is not None for chunk in self.chunks)
+
+    def has_all_matching_dimension(self, target_dim: int) -> bool:
+        """Returns True if the store is non-empty and every chunk has a vector matching target_dim."""
+        return bool(self.chunks) and all(
+            self._select_chunk_vector(chunk, target_dim) is not None for chunk in self.chunks
+        )
 
     def search(
         self,
@@ -105,16 +151,54 @@ class ClinicalVectorStore:
         top_k: int = 3,
         threshold: float = 0.1,
     ) -> List[Tuple[MonographChunk, float]]:
-        """Searches vector store for closest monograph chunks via cosine similarity."""
+        """Searches vector store for closest monograph chunks matching query_vector's dimension."""
+        target_dim = len(query_vector)
+        if target_dim == 0:
+            return []
+
         scored: List[Tuple[MonographChunk, float]] = []
         for chunk in self.chunks:
-            sim = cosine_similarity(query_vector, chunk.embedding)
+            chunk_vec = self._select_chunk_vector(chunk, target_dim)
+            if chunk_vec is None or len(chunk_vec) != target_dim:
+                continue
+            sim = cosine_similarity(query_vector, chunk_vec)
             if sim >= threshold:
                 scored.append((chunk, sim))
 
         # Sort descending by cosine similarity score
         scored.sort(key=lambda x: x[1], reverse=True)
         return scored[:top_k]
+
+    def ensure_online_embeddings(self, api_key: Optional[str] = None) -> int:
+        """Lazily populates unit-normalized Gemini text-embedding-004 vectors on chunks."""
+        if not (api_key and api_key.strip().startswith("AIzaSy")):
+            return sum(1 for c in self.chunks if c.online_embedding)
+
+        missing = [c for c in self.chunks if not c.online_embedding]
+        if not missing:
+            return len(self.chunks)
+
+        try:
+            from google import genai
+            client = genai.Client(api_key=api_key.strip())
+        except Exception as exc:
+            logger.warning("Failed to initialize Gemini client for chunk embeddings: %s", exc)
+            return sum(1 for c in self.chunks if c.online_embedding)
+
+        for chunk in missing:
+            try:
+                full_context = f"{chunk.medicine_name} {chunk.section} {chunk.text}"
+                response = client.models.embed_content(
+                    model="text-embedding-004",
+                    contents=full_context,
+                )
+                vec = _extract_embedding_values(response)
+                if vec:
+                    chunk.online_embedding = vec
+            except Exception as exc:
+                logger.warning("Online embedding failed for chunk %s: %s", chunk.chunk_id, exc)
+
+        return sum(1 for c in self.chunks if c.online_embedding)
 
     def embed_text(self, text: str, api_key: Optional[str] = None) -> List[float]:
         """Embeds text using Gemini text-embedding-004 if API key is present, else offline vectorizer."""
@@ -126,13 +210,11 @@ class ClinicalVectorStore:
                     model="text-embedding-004",
                     contents=text,
                 )
-                if response.embedding and response.embedding.values:
-                    vec = list(response.embedding.values)
-                    # Normalize
-                    norm = math.sqrt(sum(v * v for v in vec))
-                    return [v / norm for v in vec] if norm > 0 else vec
-            except Exception:
-                pass
+                vec = _extract_embedding_values(response)
+                if vec:
+                    return vec
+            except Exception as exc:
+                logger.warning("Gemini query embedding failed; falling back to offline vector: %s", exc)
         return _compute_offline_embedding(text)
 
 

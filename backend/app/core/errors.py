@@ -24,12 +24,14 @@ class MedLensException(Exception):
         error_code: str = "INTERNAL_ERROR",
         status_code: int = 500,
         details: Optional[Dict[str, Any]] = None,
+        headers: Optional[Dict[str, str]] = None,
     ):
         super().__init__(message)
         self.message = message
         self.error_code = error_code
         self.status_code = status_code
         self.details = details or {}
+        self.headers = headers or {}
 
 
 class ImageValidationError(MedLensException):
@@ -105,5 +107,30 @@ class OCRExecutionError(MedLensException):
             error_code="ERR_OCR_EXECUTION_FAILED",
             status_code=500,
             details=details,
+        )
+
+
+class RateLimitExceededError(MedLensException):
+    """Raised when a client exceeds the sliding-window request rate limit."""
+    def __init__(
+        self,
+        retry_after: int,
+        limit: int,
+        bucket: str,
+    ):
+        super().__init__(
+            message=f"Rate limit exceeded for '{bucket}'. Please retry in {retry_after} second(s).",
+            error_code="ERR_RATE_LIMIT_EXCEEDED",
+            status_code=429,
+            details={
+                "bucket": bucket,
+                "limit_per_minute": limit,
+                "retry_after_seconds": retry_after,
+            },
+            headers={
+                "Retry-After": str(retry_after),
+                "X-RateLimit-Limit": str(limit),
+                "X-RateLimit-Remaining": "0",
+            },
         )
 

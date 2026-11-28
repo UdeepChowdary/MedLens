@@ -6,8 +6,9 @@ Orchestrates multi-turn AI reasoning with dynamic execution of database tools:
 - get_monograph_safety
 """
 
+import asyncio
+import inspect
 import re
-import json
 from typing import Dict, Any, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,6 +58,15 @@ class ClinicalAgentService:
 
         return await self._query_deterministic_tool_runner(request)
 
+    @staticmethod
+    async def _generate_content_async(client: Any, **kwargs: Any) -> Any:
+        """Executes Gemini generate_content asynchronously without blocking the event loop."""
+        aio_models = getattr(getattr(client, "aio", None), "models", None)
+        if aio_models is not None and hasattr(aio_models, "generate_content"):
+            res = aio_models.generate_content(**kwargs)
+            return await res if inspect.isawaitable(res) else res
+        return await asyncio.to_thread(client.models.generate_content, **kwargs)
+
     async def _query_gemini_with_tools(
         self, request: AgentQueryRequest, api_key: str
     ) -> AgentQueryResponse:
@@ -65,19 +75,6 @@ class ClinicalAgentService:
         from google.genai import types
 
         client = genai.Client(api_key=api_key)
-
-        # Register tools with python callables wrapper
-        async def db_search(query: str) -> str:
-            res = await search_medicine_database(self.db, query)
-            return json.dumps(res)
-
-        async def db_interaction(drug_a: str, drug_b: str) -> str:
-            res = await check_drug_interaction(self.db, drug_a, drug_b)
-            return json.dumps(res)
-
-        async def db_monograph(drug_or_salt: str) -> str:
-            res = await get_monograph_safety(self.db, drug_or_salt)
-            return json.dumps(res)
 
         tools = [
             types.Tool(function_declarations=[
@@ -134,14 +131,15 @@ class ClinicalAgentService:
         )
 
         # Initial turn: Send question with available tools
-        response = client.models.generate_content(
+        response = await self._generate_content_async(
+            client,
             model="gemini-2.5-flash",
             contents=user_content,
             config=types.GenerateContentConfig(
                 system_instruction=system_instruction,
                 tools=tools,
                 temperature=0.2,
-            )
+            ),
         )
 
         tool_traces: List[ToolCallTrace] = []
@@ -166,7 +164,8 @@ class ClinicalAgentService:
                 )
 
             # Send tool execution results back to model to get final synthesized response
-            final_turn = client.models.generate_content(
+            final_turn = await self._generate_content_async(
+                client,
                 model="gemini-2.5-flash",
                 contents=[
                     types.Content(role="user", parts=[types.Part.from_text(text=user_content)]),
@@ -176,7 +175,7 @@ class ClinicalAgentService:
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction,
                     temperature=0.2,
-                )
+                ),
             )
 
             return AgentQueryResponse(
