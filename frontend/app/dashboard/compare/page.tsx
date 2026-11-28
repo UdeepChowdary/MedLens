@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { compareProducts, ComparisonResponse, ComparisonOutcome } from "@/lib/api";
+import InteractionCheckerPanel from "@/components/compare/InteractionCheckerPanel";
 
 interface MedicineItem {
   id: string;
@@ -481,17 +482,18 @@ const DISEASE_CATEGORIES: DiseaseCategory[] = [
 function resultBadgeStyle(result: ComparisonOutcome): React.CSSProperties {
   switch (result) {
     case "match":
-      return { backgroundColor: "#dcfce7", color: "#16a34a", padding: "4px 10px", borderRadius: "4px", fontSize: "12px", fontWeight: 600 };
+      return { backgroundColor: "var(--surface-green)", color: "var(--green)", border: "1px solid var(--border-green)", padding: "4px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600 };
     case "difference":
-      return { backgroundColor: "#fffbeb", color: "#d97706", padding: "4px 10px", borderRadius: "4px", fontSize: "12px", fontWeight: 600 };
+      return { backgroundColor: "var(--surface-amber)", color: "var(--amber)", border: "1px solid var(--border-amber)", padding: "4px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600 };
     case "conflict":
-      return { backgroundColor: "#fee2e2", color: "#dc2626", padding: "4px 10px", borderRadius: "4px", fontSize: "12px", fontWeight: 600 };
+      return { backgroundColor: "var(--red-dim)", color: "var(--red)", border: "1px solid var(--border-red)", padding: "4px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600 };
     default:
-      return { backgroundColor: "#f1f5f9", color: "#94a3b8", padding: "4px 10px", borderRadius: "4px", fontSize: "12px", fontWeight: 600 };
+      return { backgroundColor: "var(--surface-alt)", color: "var(--text-secondary)", border: "1px solid var(--border)", padding: "4px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600 };
   }
 }
 
 export default function CompareByDiseasePage() {
+  const [activeTab, setActiveTab] = useState<"brands" | "interactions">("brands");
   const [selectedDiseaseId, setSelectedDiseaseId] = useState<string>("fever-pain");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
@@ -506,15 +508,18 @@ export default function CompareByDiseasePage() {
   const [userAllergies, setUserAllergies] = useState<string[]>([]);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("medlens_user_allergies");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) setUserAllergies(parsed);
+    const timer = setTimeout(() => {
+      try {
+        const stored = localStorage.getItem("medlens_user_allergies");
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) setUserAllergies(parsed);
+        }
+      } catch {
+        // Ignore
       }
-    } catch {
-      // Ignore
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   const currentDisease = DISEASE_CATEGORIES.find((d) => d.id === selectedDiseaseId) || DISEASE_CATEGORIES[0];
@@ -598,22 +603,85 @@ export default function CompareByDiseasePage() {
   };
 
   return (
-    <div style={{ padding: "32px", maxWidth: "1100px", margin: "0 auto" }}>
+    <div style={{ padding: "32px 24px", maxWidth: "1100px", margin: "0 auto" }}>
       {/* Page Header */}
-      <div style={{ marginBottom: "28px" }}>
-        <h1 style={{ fontSize: "28px", fontWeight: "bold", color: "var(--text-primary)", marginBottom: "8px" }}>
-          Compare Medicines by Health Condition
-        </h1>
-        <p style={{ color: "var(--text-secondary)", fontSize: "15px", lineHeight: "1.6" }}>
-          Select a medical condition or symptom to explore clinically relevant treatments, compare formulations
-          side-by-side, analyze active salts, and discover cost-saving generic alternatives.
-        </p>
+      <div style={{ marginBottom: "24px", display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "16px" }}>
+        <div>
+          <h1 style={{ fontSize: "28px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "8px" }}>
+            Compare Medicines &amp; Check Interactions
+          </h1>
+          <p style={{ color: "var(--text-secondary)", fontSize: "15px", lineHeight: "1.6", maxWidth: "660px", margin: 0 }}>
+            Compare equivalent brands by health condition or check multiple daily medications for drug-drug interactions and duplicate salts.
+          </p>
+        </div>
+
+        {/* Mode Switcher */}
+        <div
+          role="tablist"
+          aria-label="Comparison tool mode"
+          style={{
+            display: "inline-flex",
+            backgroundColor: "var(--surface-alt)",
+            border: "1px solid var(--border)",
+            borderRadius: "12px",
+            padding: "4px",
+            gap: "4px",
+          }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "brands"}
+            onClick={() => setActiveTab("brands")}
+            style={{
+              padding: "9px 16px",
+              borderRadius: "8px",
+              border: "none",
+              fontSize: "13.5px",
+              fontWeight: 600,
+              cursor: "pointer",
+              backgroundColor: activeTab === "brands" ? "var(--card-bg)" : "transparent",
+              color: activeTab === "brands" ? "var(--blue)" : "var(--text-secondary)",
+              boxShadow: activeTab === "brands" ? "var(--shadow-sm)" : "none",
+            }}
+          >
+            Compare by Condition
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "interactions"}
+            onClick={() => setActiveTab("interactions")}
+            style={{
+              padding: "9px 16px",
+              borderRadius: "8px",
+              border: "none",
+              fontSize: "13.5px",
+              fontWeight: 600,
+              cursor: "pointer",
+              backgroundColor: activeTab === "interactions" ? "var(--card-bg)" : "transparent",
+              color: activeTab === "interactions" ? "var(--blue)" : "var(--text-secondary)",
+              boxShadow: activeTab === "interactions" ? "var(--shadow-sm)" : "none",
+            }}
+          >
+            Interaction Checker
+          </button>
+        </div>
       </div>
+
+      {activeTab === "interactions" ? (
+        <InteractionCheckerPanel />
+      ) : (
+        <>
 
       {/* Search Bar */}
       <div style={{ marginBottom: "28px" }}>
         <div style={{ position: "relative", maxWidth: "600px" }}>
+          <label htmlFor="compare-search" className="sr-only">
+            Search symptoms or medicines
+          </label>
           <input
+            id="compare-search"
             type="text"
             placeholder="Search symptoms (e.g. fever, headache, acidity, asthma, infection)..."
             value={searchQuery}
@@ -624,12 +692,12 @@ export default function CompareByDiseasePage() {
               borderRadius: "10px",
               border: "1px solid var(--border)",
               fontSize: "14.5px",
-              outline: "none",
-              backgroundColor: "white",
-              boxShadow: "0 1px 3px rgba(0,0,0,0.03)"
+              backgroundColor: "var(--input-bg)",
+              color: "var(--text-primary)",
+              boxShadow: "var(--shadow-sm)"
             }}
           />
-          <span style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", fontSize: "18px" }}>
+          <span aria-hidden="true" style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", fontSize: "16px" }}>
             🔍
           </span>
         </div>
@@ -718,12 +786,12 @@ export default function CompareByDiseasePage() {
 
       {/* STEP 2: Relevant Medicines for Selected Condition */}
       <div style={{
-        backgroundColor: "white",
+        backgroundColor: "var(--card-bg)",
         border: "1px solid var(--border)",
         borderRadius: "16px",
-        padding: "28px",
+        padding: "24px",
         marginBottom: "32px",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
+        boxShadow: "var(--shadow-sm)"
       }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "20px" }}>
           <div>
@@ -1046,9 +1114,9 @@ export default function CompareByDiseasePage() {
 
       {/* Error State */}
       {!isComparing && compareError && (
-        <div style={{ backgroundColor: "#fee2e2", borderLeft: "4px solid #ef4444", padding: "16px 20px", borderRadius: "8px", marginBottom: "24px" }}>
-          <strong style={{ color: "#dc2626" }}>Comparison Error:</strong>
-          <span style={{ color: "#dc2626", marginLeft: "8px" }}>{compareError}</span>
+        <div role="alert" style={{ backgroundColor: "var(--red-dim)", border: "1px solid var(--border-red)", padding: "16px 20px", borderRadius: "10px", marginBottom: "24px", color: "var(--red)" }}>
+          <strong>Comparison Error:</strong>
+          <span style={{ marginLeft: "8px" }}>{compareError}</span>
         </div>
       )}
 
@@ -1056,11 +1124,11 @@ export default function CompareByDiseasePage() {
       {!isComparing && compareResult && (
         <div style={{ animation: "fade-up 0.5s ease-out" }}>
           {/* Key Clinical Differences Highlight Cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "24px" }}>
+          <div className="mobile-col" style={{ marginBottom: "24px" }}>
             {/* Strength Delta Card */}
             <div style={{
-              backgroundColor: compareResult.strength_delta?.difference_detected ? "#fffbeb" : "#ecfdf5",
-              border: `1px solid ${compareResult.strength_delta?.difference_detected ? "#fcd34d" : "#a7f3d0"}`,
+              backgroundColor: compareResult.strength_delta?.difference_detected ? "var(--surface-amber)" : "var(--surface-green)",
+              border: `1px solid ${compareResult.strength_delta?.difference_detected ? "var(--border-amber)" : "var(--border-green)"}`,
               padding: "20px",
               borderRadius: "12px"
             }}>
@@ -1080,8 +1148,8 @@ export default function CompareByDiseasePage() {
 
             {/* Therapeutic Equivalence */}
             <div style={{
-              backgroundColor: "#eff6ff",
-              border: "1px solid #bfdbfe",
+              backgroundColor: "var(--surface-blue)",
+              border: "1px solid var(--blue-border)",
               padding: "20px",
               borderRadius: "12px"
             }}>
@@ -1099,29 +1167,28 @@ export default function CompareByDiseasePage() {
 
           {/* Pricing & Jan Aushadhi Generic Savings Comparison */}
           <div style={{
-            backgroundColor: "#f0fdf4",
-            border: "1px solid #bbf7d0",
+            backgroundColor: "var(--surface-green)",
+            border: "1px solid var(--border-green)",
             borderRadius: "12px",
             padding: "20px",
             marginBottom: "24px"
           }}>
-            <h4 style={{ fontSize: "16px", fontWeight: 700, color: "#166534", margin: "0 0 12px 0", display: "flex", alignItems: "center", gap: "8px" }}>
-              <span>💰</span>
-              <span>Cost & Generic Jan Aushadhi Savings Comparison</span>
+            <h4 style={{ fontSize: "16px", fontWeight: 700, color: "var(--green)", margin: "0 0 12px 0", display: "flex", alignItems: "center", gap: "8px" }}>
+              <span>Cost &amp; Generic Jan Aushadhi Savings Comparison</span>
             </h4>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
-              <div style={{ backgroundColor: "white", padding: "14px", borderRadius: "8px", border: "1px solid #dcfce7" }}>
+            <div className="mobile-col">
+              <div style={{ backgroundColor: "var(--card-bg)", padding: "14px", borderRadius: "8px", border: "1px solid var(--border-green)" }}>
                 <div style={{ fontWeight: 700, color: "var(--text-primary)", fontSize: "14px" }}>{medItemA.name}</div>
                 <div style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "2px" }}>Est. Price: {medItemA.priceEstimate}</div>
-                <div style={{ fontSize: "12px", color: "#15803d", fontWeight: 600, marginTop: "4px" }}>
+                <div style={{ fontSize: "12px", color: "var(--green)", fontWeight: 600, marginTop: "4px" }}>
                   Generic: {medItemA.genericAlternative} ({medItemA.genericSavings})
                 </div>
               </div>
 
-              <div style={{ backgroundColor: "white", padding: "14px", borderRadius: "8px", border: "1px solid #dcfce7" }}>
+              <div style={{ backgroundColor: "var(--card-bg)", padding: "14px", borderRadius: "8px", border: "1px solid var(--border-green)" }}>
                 <div style={{ fontWeight: 700, color: "var(--text-primary)", fontSize: "14px" }}>{medItemB.name}</div>
                 <div style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "2px" }}>Est. Price: {medItemB.priceEstimate}</div>
-                <div style={{ fontSize: "12px", color: "#15803d", fontWeight: 600, marginTop: "4px" }}>
+                <div style={{ fontSize: "12px", color: "var(--green)", fontWeight: 600, marginTop: "4px" }}>
                   Generic: {medItemB.genericAlternative} ({medItemB.genericSavings})
                 </div>
               </div>
@@ -1130,25 +1197,25 @@ export default function CompareByDiseasePage() {
 
           {/* Composition Delta Matrix Table */}
           {compareResult.attributes.length > 0 && (
-            <div style={{ backgroundColor: "white", borderRadius: "16px", border: "1px solid var(--border)", overflow: "hidden", marginBottom: "24px" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr 1fr", backgroundColor: "var(--surface-alt)", borderBottom: "1px solid var(--border)" }}>
-                <div style={{ padding: "16px", fontWeight: 700, color: "var(--text-secondary)", fontSize: "13px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                  Clinical Attribute
+            <div style={{ backgroundColor: "var(--card-bg)", borderRadius: "16px", border: "1px solid var(--border)", overflow: "hidden", marginBottom: "24px" }}>
+              <div className="mobile-stack-table" style={{ display: "grid", gridTemplateColumns: "1.4fr 0.8fr 1.3fr", backgroundColor: "var(--surface-alt)", borderBottom: "1px solid var(--border)" }}>
+                <div style={{ padding: "14px 16px", fontWeight: 700, color: "var(--text-secondary)", fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                  Clinical Attribute ({medItemA.name} vs {medItemB.name})
                 </div>
-                <div style={{ padding: "16px", fontWeight: 700, color: "var(--text-primary)", fontSize: "15px", borderLeft: "1px solid var(--border)" }}>
-                  {medItemA.name}
+                <div style={{ padding: "14px 16px", fontWeight: 700, color: "var(--text-secondary)", fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.05em", borderLeft: "1px solid var(--border)" }}>
+                  Comparison Status
                 </div>
-                <div style={{ padding: "16px", fontWeight: 700, color: "var(--text-primary)", fontSize: "15px", borderLeft: "1px solid var(--border)" }}>
-                  {medItemB.name}
+                <div style={{ padding: "14px 16px", fontWeight: 700, color: "var(--text-secondary)", fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.05em", borderLeft: "1px solid var(--border)" }}>
+                  Pharmacopeia Evidence
                 </div>
               </div>
 
               {compareResult.attributes.map((attr, i) => (
-                <div key={i} style={{
+                <div key={i} className="mobile-stack-table" style={{
                   display: "grid",
-                  gridTemplateColumns: "1.5fr 1fr 1fr",
+                  gridTemplateColumns: "1.4fr 0.8fr 1.3fr",
                   borderBottom: i !== compareResult.attributes.length - 1 ? "1px solid var(--border)" : "none",
-                  backgroundColor: attr.result === "difference" || attr.result === "conflict" ? "#fffbeb" : "transparent"
+                  backgroundColor: attr.result === "difference" || attr.result === "conflict" ? "var(--surface-amber)" : "transparent"
                 }}>
                   <div style={{ padding: "16px" }}>
                     <div style={{ fontWeight: 600, color: "var(--text-primary)", marginBottom: "4px" }}>{attr.field}</div>
@@ -1167,7 +1234,7 @@ export default function CompareByDiseasePage() {
 
           {/* Excipient Differences */}
           {compareResult.excipient_differences.length > 0 && (
-            <div style={{ backgroundColor: "white", borderRadius: "12px", border: "1px solid var(--border)", padding: "20px", marginBottom: "24px" }}>
+            <div style={{ backgroundColor: "var(--card-bg)", borderRadius: "12px", border: "1px solid var(--border)", padding: "20px", marginBottom: "24px" }}>
               <h4 style={{ fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px", fontSize: "16px" }}>
                 Excipient / Inactive Formulation Differences
               </h4>
@@ -1189,6 +1256,8 @@ export default function CompareByDiseasePage() {
             </div>
           )}
         </div>
+      )}
+        </>
       )}
     </div>
   );
