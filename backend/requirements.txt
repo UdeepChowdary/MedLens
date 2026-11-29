@@ -28,3 +28,6 @@ pytesseract>=0.3.13
 google-genai>=0.1.1
 google-auth>=2.29.0
 requests>=2.31.0
+
+# Optional Error Monitoring (activated only when SENTRY_DSN is set)
+sentry-sdk[fastapi]>=2.0.0

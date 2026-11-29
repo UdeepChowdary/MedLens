@@ -23,3 +23,73 @@ def test_openapi_available(client: TestClient) -> None:
     assert "/api/v1/analyses" in schema["paths"]
     assert "/api/v1/products/search" in schema["paths"]
     assert "/api/v1/comparisons" in schema["paths"]
+
+
+
+def test_readiness_endpoint_returns_ready(client: TestClient) -> None:
+    """Verifies GET /api/v1/health/ready inspects DB seeding, OCR, and vector store."""
+    response = client.get("/api/v1/health/ready")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ready"
+    checks = data["checks"]
+    assert checks["database"]["status"] == "ok"
+    assert checks["database"]["ingredients_seeded"] > 0
+    assert checks["vector_store"]["status"] == "ok"
+    assert checks["vector_store"]["chunks_loaded"] > 0
+
+
+def test_sentry_event_pii_scrubber() -> None:
+    """Verifies Sentry before_send scrubber masks auth headers, session IDs, and Gemini API keys."""
+    from app.core.logging import scrub_sentry_event
+
+    raw_event = {
+        "request": {
+            "headers": {
+                "Authorization": "Bearer super-secret-jwt",
+                "X-Session-ID": "sess-private-123",
+                "X-Gemini-API-Key": "AIzaSySecretHeaderKey",
+                "Content-Type": "application/json",
+            },
+            "query_string": "gemini_api_key=AIzaSySecretQueryKey&q=paracetamol",
+        },
+        "extra": {
+            "gemini_api_key": "AIzaSyExtraSecret",
+            "safe_metric": 42,
+        },
+        "user": {
+            "id": "uid-1",
+            "email": "patient@example.com",
+        },
+    }
+
+    scrubbed = scrub_sentry_event(raw_event)
+    headers = scrubbed["request"]["headers"]
+    assert headers["Authorization"] == "[Filtered]"
+    assert headers["X-Session-ID"] == "[Filtered]"
+    assert headers["X-Gemini-API-Key"] == "[Filtered]"
+    assert headers["Content-Type"] == "application/json"
+    assert "AIzaSySecretQueryKey" not in scrubbed["request"]["query_string"]
+    assert "q=paracetamol" in scrubbed["request"]["query_string"]
+    assert scrubbed["extra"]["gemini_api_key"] == "[Filtered]"
+    assert scrubbed["extra"]["safe_metric"] == 42
+    assert scrubbed["user"]["email"] == "[Filtered]"
+
+
+def test_readiness_error_does_not_leak_exception_details(monkeypatch) -> None:
+    """Verifies /health/ready returns coarse status='error' without internal DB credentials/hostnames."""
+    import asyncio
+    import json
+    from app.api.v1.endpoints import health as health_ep
+
+    class BrokenSession:
+        async def execute(self, *args, **kwargs):
+            raise RuntimeError("postgresql://secret_user:secret_pass@internal-host:5432/prod_db unreachable")
+
+    resp = asyncio.run(health_ep.check_readiness(db=BrokenSession()))
+    assert resp.status_code == 503
+    payload = json.loads(resp.body.decode("utf-8"))
+    assert payload["status"] == "not_ready"
+    assert payload["checks"]["database"] == {"status": "error"}
+    assert "secret_pass" not in resp.body.decode("utf-8")
+    assert "internal-host" not in resp.body.decode("utf-8")
