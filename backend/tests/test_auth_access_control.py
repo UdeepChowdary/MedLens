@@ -408,6 +408,79 @@ async def test_delete_unassigned_public_analysis_forbidden(client: TestClient, d
     assert anon_del.status_code == 403
 
 
+def test_strict_default_session_disabled_and_anon_isolation(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """When ALLOW_DEFAULT_SESSION_FALLBACK=False, missing credentials return 401 and guest sess_<uuid> isolates cleanly."""
+    monkeypatch.setattr(auth_module.settings, "ALLOW_DEFAULT_SESSION_FALLBACK", False)
+    monkeypatch.setattr(auth_module.settings, "ENVIRONMENT", "production")
+
+    # Missing credentials rejected with 401 on private/write routes, while demo-scan stays public
+    assert client.get("/api/v1/analyses").status_code == 401
+    assert client.post("/api/v1/analyses/text", json={"query": "Dolo 650"}).status_code == 401
+    assert client.get("/api/v1/analyses/demo-scan").status_code == 200
+
+    # Distinct guest sess_<uuid> tokens isolate into anon:<token> namespace
+    sess_guest_1 = "sess_11111111-1111-4111-8111-111111111111"
+    sess_guest_2 = "sess_22222222-2222-4222-8222-222222222222"
+    assert get_current_session(x_session_id=sess_guest_1) == f"anon:{sess_guest_1}"
+
+    res_1 = client.post(
+        "/api/v1/analyses/text",
+        json={"query": "Dolo 650"},
+        headers={"X-Session-ID": sess_guest_1},
+    )
+    assert res_1.status_code == 201
+    scan_id = res_1.json()["analysis_id"]
+
+    # Cross-session guest receives 403; owner sees scan
+    assert client.get(f"/api/v1/analyses/{scan_id}", headers={"X-Session-ID": sess_guest_2}).status_code == 403
+    assert client.get(f"/api/v1/analyses/{scan_id}", headers={"X-Session-ID": sess_guest_1}).status_code == 200
+
+    # Legacy default-session cannot wipe account data
+    monkeypatch.setattr(auth_module.settings, "ALLOW_DEFAULT_SESSION_FALLBACK", True)
+    assert client.delete("/api/v1/account/data").status_code == 403
+
+
+def test_token_revocation_store_and_auth_revoke_endpoint(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """POST /api/v1/auth/revoke and DELETE /api/v1/account/data revoke prior JWTs by iat."""
+    import time as _time
+
+    auth_module.token_revocation_store.reset()
+    now = _time.time()
+    old_jwt = _make_unsigned_jwt({"sub": "uid-revoke-test-1", "iat": now - 30})
+    fresh_jwt = _make_unsigned_jwt({"sub": "uid-revoke-test-1", "iat": now + 30})
+
+    monkeypatch.setattr(auth_module, "HAS_FIREBASE", False)
+    monkeypatch.setattr(auth_module, "HAS_GOOGLE_AUTH", False)
+    monkeypatch.setattr(auth_module.settings, "ENVIRONMENT", "development")
+
+    try:
+        # Before revocation, old_jwt is valid
+        assert client.get("/api/v1/analyses", headers={"Authorization": f"Bearer {old_jwt}"}).status_code == 200
+
+        # Opaque session cannot call /auth/revoke (401)
+        assert client.post("/api/v1/auth/revoke", headers={"X-Session-ID": "sess_12345678"}).status_code == 401
+
+        # Revoke via verified Bearer JWT
+        rev_res = client.post("/api/v1/auth/revoke", headers={"Authorization": f"Bearer {old_jwt}"})
+        assert rev_res.status_code == 200
+        assert rev_res.json()["status"] == "revoked"
+        assert rev_res.json()["revoked"] is True
+
+        # Prior JWT (iat <= revoked_at) is now rejected with 401
+        assert client.get("/api/v1/analyses", headers={"Authorization": f"Bearer {old_jwt}"}).status_code == 401
+
+        # Freshly issued JWT (iat > revoked_at) succeeds
+        assert client.get("/api/v1/analyses", headers={"Authorization": f"Bearer {fresh_jwt}"}).status_code == 200
+    finally:
+        auth_module.token_revocation_store.reset()
+
+
 def test_public_cert_verification_runs_without_firebase_admin(monkeypatch):
     """Verifies standalone Google public-cert verification works in production without firebase_admin."""
     import base64

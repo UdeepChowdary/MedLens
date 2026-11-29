@@ -12,12 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import ImageValidationError, AnalysisNotFoundError, MedLensException
-from app.core.auth import get_current_session, verify_analysis_ownership
+from app.core.auth import get_current_session, get_optional_session, verify_analysis_ownership
 from app.core.rate_limit import rate_limit
 from app.database.session import async_session_factory, get_db
 from app.models.analysis import Analysis
 from app.repositories.analysis_repository import AnalysisRepository
 from app.schemas.analysis import (
+    AnalysisConfirmRequest,
     AnalysisCreateResponse,
     AnalysisResponse,
     AnalysisStatusResponse,
@@ -344,10 +345,17 @@ async def list_analyses(
 @router.get("/{analysis_id}", response_model=AnalysisResponse, dependencies=[_read_rate_limit])
 async def get_analysis(
     analysis_id: str,
-    session_id: str = Depends(get_current_session),
+    session_id: Optional[str] = Depends(get_optional_session),
     db: AsyncSession = Depends(get_db),
 ) -> AnalysisResponse:
     """Retrieves verified report with session ownership access control enforcement (ML-033, ML-046)."""
+    if session_id is None and analysis_id != "demo-scan":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication or session token required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     # 1. Query database for live persisted report by UUID
     repo = AnalysisRepository(db)
     record = await repo.get_by_id(analysis_id)
@@ -555,6 +563,33 @@ async def stream_analysis_progress(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.patch(
+    "/{analysis_id}/confirm",
+    response_model=AnalysisResponse,
+    dependencies=[Depends(rate_limit("analyses", "RATE_LIMIT_ANALYSES_PER_MINUTE"))],
+)
+async def confirm_analysis(
+    analysis_id: str,
+    payload: AnalysisConfirmRequest,
+    session_id: str = Depends(get_current_session),
+    db: AsyncSession = Depends(get_db),
+) -> AnalysisResponse:
+    """Re-verifies user-confirmed active ingredients and strengths for an existing private scan."""
+    repo = AnalysisRepository(db)
+    record = await repo.get_by_id(analysis_id)
+    if not record:
+        raise AnalysisNotFoundError(analysis_id=analysis_id)
+
+    if not record.session_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Public or unassigned legacy scans cannot be modified.",
+        )
+
+    verify_analysis_ownership(record, session_id)
+    return await AnalysisPipelineService(db).reverify_analysis(record, payload)
 
 
 @router.delete("/{analysis_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_read_rate_limit])

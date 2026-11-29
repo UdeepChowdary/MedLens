@@ -7,7 +7,8 @@ import json
 import logging
 import re
 import threading
-from typing import Any, Dict, Optional
+import time
+from typing import Any, Dict, Optional, Tuple
 from fastapi import Header, HTTPException, status
 
 from app.models.analysis import Analysis
@@ -49,6 +50,89 @@ _GOOGLE_AUTH_REQUEST: Any = None
 _GOOGLE_AUTH_LOCK = threading.Lock()
 
 
+class TokenRevocationStore:
+    """Bounded in-memory + optional Redis store tracking per-UID token revocation timestamps."""
+
+    def __init__(self, max_entries: int = 10_000):
+        self._max_entries = max_entries
+        self._revoked_after: Dict[str, Tuple[float, float]] = {}  # uid -> (revoked_at_epoch, expires_at_epoch)
+        self._lock = threading.Lock()
+        self._redis_client: Any = None
+
+    def _get_redis(self):
+        redis_url = getattr(settings, "REDIS_URL", None)
+        if not redis_url:
+            return None
+        if self._redis_client is None:
+            try:
+                import redis as sync_redis
+                self._redis_client = sync_redis.from_url(redis_url, decode_responses=True, socket_timeout=0.3)
+            except Exception as exc:
+                logger.warning("Redis token revocation client init failed: %s", exc)
+                return None
+        return self._redis_client
+
+    def revoke_uid(self, uid: str, ttl_seconds: int = 3600) -> float:
+        """Marks all JWTs for `uid` issued at or before now as revoked."""
+        now = time.time()
+        expires_at = now + max(60, ttl_seconds)
+        with self._lock:
+            if len(self._revoked_after) >= self._max_entries:
+                expired = [k for k, (_, exp) in self._revoked_after.items() if exp <= now]
+                for k in expired:
+                    del self._revoked_after[k]
+                while len(self._revoked_after) >= self._max_entries:
+                    del self._revoked_after[next(iter(self._revoked_after))]
+            self._revoked_after[uid] = (now, expires_at)
+
+        r = self._get_redis()
+        if r is not None:
+            try:
+                r.setex(f"medlens:revoked_uid:{uid}", max(60, ttl_seconds), str(now))
+            except Exception as exc:
+                logger.warning("Redis revoke_uid write failed (using local store): %s", exc)
+        return now
+
+    def is_revoked(self, uid: Optional[str], issued_at: Optional[float]) -> bool:
+        """Returns True if `uid` was revoked at or after the token's `iat` timestamp."""
+        if not uid:
+            return False
+        now = time.time()
+        revoked_at: Optional[float] = None
+
+        with self._lock:
+            entry = self._revoked_after.get(uid)
+            if entry is not None:
+                rev_ts, exp_ts = entry
+                if exp_ts <= now:
+                    del self._revoked_after[uid]
+                else:
+                    revoked_at = rev_ts
+
+        if revoked_at is None:
+            r = self._get_redis()
+            if r is not None:
+                try:
+                    raw = r.get(f"medlens:revoked_uid:{uid}")
+                    if raw is not None:
+                        revoked_at = float(raw)
+                except Exception as exc:
+                    logger.warning("Redis is_revoked read failed: %s", exc)
+
+        if revoked_at is None:
+            return False
+        if issued_at is None:
+            return True
+        return float(issued_at) <= revoked_at
+
+    def reset(self) -> None:
+        with self._lock:
+            self._revoked_after.clear()
+
+
+token_revocation_store = TokenRevocationStore()
+
+
 def _get_google_auth_request() -> Any:
     """Returns a cached google.auth.transport.requests.Request backed by a pooled Session."""
     global _GOOGLE_AUTH_REQUEST
@@ -73,7 +157,10 @@ def _verify_with_google_public_certs(token: str) -> Optional[str]:
         audience=settings.FIREBASE_PROJECT_ID,
     )
     if decoded:
-        return decoded.get("user_id") or decoded.get("sub") or decoded.get("uid")
+        uid = decoded.get("user_id") or decoded.get("sub") or decoded.get("uid")
+        if uid and token_revocation_store.is_revoked(uid, decoded.get("iat")):
+            raise ValueError("Firebase token has been revoked")
+        return uid
     return None
 
 
@@ -102,8 +189,15 @@ def _extract_firebase_uid(token: str) -> Optional[str]:
     # 1. Try cryptographic verification via firebase-admin when initialized
     if HAS_FIREBASE and firebase_admin._apps:
         try:
-            decoded = firebase_auth.verify_id_token(token)
-            return decoded.get("uid") or decoded.get("sub")
+            try:
+                decoded = firebase_auth.verify_id_token(token, check_revoked=True)
+            except TypeError:
+                decoded = firebase_auth.verify_id_token(token)
+            uid = decoded.get("uid") or decoded.get("sub")
+            if uid and token_revocation_store.is_revoked(uid, decoded.get("iat")):
+                logger.warning("Rejected revoked Firebase token for uid=%s", uid)
+                return None
+            return uid
         except Exception as exc:
             is_missing_adc = (
                 DefaultCredentialsError is not None and isinstance(exc, DefaultCredentialsError)
@@ -143,6 +237,8 @@ def _extract_firebase_uid(token: str) -> Optional[str]:
         payload = json.loads(base64.urlsafe_b64decode(payload_b64).decode("utf-8"))
         uid = payload.get("user_id") or payload.get("sub") or payload.get("uid")
         if uid and isinstance(uid, str):
+            if token_revocation_store.is_revoked(uid, payload.get("iat")):
+                return None
             return uid
     except Exception as exc:
         logger.warning(f"Could not parse token payload: {exc}")
@@ -173,8 +269,13 @@ def get_current_session(
         token = x_session_id.strip()
 
     if not token:
-        # Default anonymous session for unauthenticated public clients
-        return "default-session"
+        if getattr(settings, "ALLOW_DEFAULT_SESSION_FALLBACK", True):
+            return "default-session"
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication or session token required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     if _is_jwt_format(token):
         extracted = _extract_firebase_uid(token)
@@ -201,6 +302,45 @@ def get_current_session(
         return f"anon:{token}"
 
     return token
+
+
+def get_optional_session(
+    x_session_id: Optional[str] = Header(None, alias="X-Session-ID"),
+    authorization: Optional[str] = Header(None),
+) -> Optional[str]:
+    """Optional session resolver returning None when no credentials are supplied."""
+    has_auth = isinstance(authorization, str) and bool(authorization.strip())
+    has_sid = isinstance(x_session_id, str) and bool(x_session_id.strip())
+    if not has_auth and not has_sid:
+        return "default-session" if getattr(settings, "ALLOW_DEFAULT_SESSION_FALLBACK", True) else None
+    return get_current_session(x_session_id=x_session_id, authorization=authorization)
+
+
+def get_verified_uid(
+    authorization: Optional[str] = Header(None),
+) -> str:
+    """Strict dependency requiring a verified Firebase Bearer JWT (never opaque guest sessions)."""
+    if not isinstance(authorization, str) or not authorization.strip().lower().startswith("bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Verified Bearer Firebase token required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    bearer_val = authorization.strip()[7:].strip()
+    if not bearer_val or not _is_jwt_format(bearer_val):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Verified Bearer Firebase token required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    uid = _extract_firebase_uid(bearer_val)
+    if not uid:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid, expired, or revoked Firebase token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return uid
 
 
 def _assert_session_ownership(

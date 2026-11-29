@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 from app.api.v1.endpoints import (
     account,
+    auth as auth_endpoints,
     health,
     analyses,
     products,
@@ -15,6 +16,7 @@ from app.api.v1.endpoints import (
 api_router = APIRouter()
 
 api_router.include_router(health.router, prefix="/health", tags=["System & Health"])
+api_router.include_router(auth_endpoints.router, prefix="/auth", tags=["Auth"])
 api_router.include_router(analyses.router, prefix="/analyses", tags=["Analyses"])
 api_router.include_router(products.router, prefix="/products", tags=["Products Catalog"])
 api_router.include_router(comparisons.router, prefix="/comparisons", tags=["Comparisons"])
