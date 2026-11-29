@@ -72,3 +72,65 @@ def test_attribute_comparison_conformance() -> None:
     )
     assert attr.result == ComparisonOutcome.MATCH
     assert attr.result.value == "match"
+
+
+
+def test_analysis_confirm_and_strip_metadata_schemas() -> None:
+    """Validates AnalysisConfirmRequest bounds and optional strip metadata fields."""
+    import pytest
+    from pydantic import ValidationError
+    from app.schemas.analysis import (
+        AnalysisConfirmItem,
+        AnalysisConfirmRequest,
+        AnalysisResponse,
+        MultidimensionalConfidence,
+    )
+    from app.schemas.common import VerificationState
+    from app.schemas.product import ProductReport, SafetyProfile
+
+    req = AnalysisConfirmRequest(
+        ingredients=[
+            AnalysisConfirmItem(
+                canonical_name="Paracetamol",
+                strength_numeric=650.0,
+                strength_unit="mg",
+                basis="per tablet",
+            )
+        ],
+        product_name="Dolo 650",
+    )
+    assert len(req.ingredients) == 1
+    assert req.ingredients[0].canonical_name == "Paracetamol"
+
+    with pytest.raises(ValidationError):
+        AnalysisConfirmRequest(ingredients=[])
+
+    prod = ProductReport(
+        detected_name="Dolo 650",
+        dosage_form="Tablet",
+        batch_number="AB1234",
+        expiry_date="04/2027",
+        regulatory_schedule="Schedule H",
+        is_expired=False,
+    )
+    resp = AnalysisResponse(
+        analysis_id="schema-strip-test",
+        status=VerificationState.VERIFIED,
+        processing_time_ms=12,
+        confidence=MultidimensionalConfidence(
+            ocr_quality=0.95,
+            extraction_quality=0.95,
+            identity_confidence=0.99,
+            evidence_coverage=1.0,
+        ),
+        product=prod,
+        safety_profile=SafetyProfile(purpose_summary="Analgesic"),
+        audit_hash="abc123",
+        batch_number="AB1234",
+        expiry_date="04/2027",
+        regulatory_schedule="Schedule H",
+        is_expired=False,
+    )
+    assert resp.batch_number == "AB1234"
+    assert resp.product.regulatory_schedule == "Schedule H"
+    assert resp.is_expired is False

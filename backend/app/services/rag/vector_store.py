@@ -215,6 +215,59 @@ class ClinicalVectorStore:
         scored.sort(key=lambda x: x[1], reverse=True)
         return scored[:top_k]
 
+    def _get_bm25_index(self) -> "BM25Index":
+        """Returns a cached BM25Index aligned with the current chunk list."""
+        sig = tuple((c.chunk_id, hash(c.text)) for c in self.chunks)
+        cached = getattr(self, "_bm25_cache", None)
+        if cached is not None and cached[0] == sig:
+            return cached[1]
+        index = BM25Index(self.chunks)
+        self._bm25_cache = (sig, index)
+        return index
+
+    def search_hybrid(
+        self,
+        query_text: str,
+        query_vector: List[float],
+        top_k: int = 3,
+        threshold: float = 0.1,
+    ) -> List[Tuple[MonographChunk, float]]:
+        """Hybrid retrieval combining 512d/768d cosine similarity (0.6) and normalized BM25 (0.4)."""
+        target_dim = len(query_vector)
+        if target_dim == 0 or not self.chunks:
+            return []
+
+        bm25 = self._get_bm25_index()
+        expanded_tokens = expand_clinical_query(query_text)
+        concept_groups = _build_query_concept_groups(query_text)
+        raw_bm25 = [bm25.score_tokens(i, expanded_tokens) for i in range(len(self.chunks))]
+        max_bm25 = max(raw_bm25) if raw_bm25 else 0.0
+
+        scored: List[Tuple[MonographChunk, float]] = []
+        for idx, chunk in enumerate(self.chunks):
+            chunk_vec = self._select_chunk_vector(chunk, target_dim)
+            if chunk_vec is None or len(chunk_vec) != target_dim:
+                continue
+            cos_sim = max(0.0, cosine_similarity(query_vector, chunk_vec))
+            if max_bm25 > 0.0 and raw_bm25[idx] > 0.0:
+                if concept_groups:
+                    doc_terms = bm25.doc_tf[idx]
+                    matched_groups = sum(
+                        1 for group in concept_groups if any(tok in doc_terms for tok in group)
+                    )
+                    coverage = matched_groups / len(concept_groups)
+                else:
+                    coverage = 1.0
+                norm_bm25 = (raw_bm25[idx] / max_bm25) * coverage
+            else:
+                norm_bm25 = 0.0
+            hybrid_score = (0.6 * cos_sim) + (0.4 * norm_bm25)
+            if hybrid_score >= threshold:
+                scored.append((chunk, hybrid_score))
+
+        scored.sort(key=lambda x: x[1], reverse=True)
+        return scored[:top_k]
+
     def ensure_online_embeddings(self, api_key: Optional[str] = None) -> int:
         """Lazily populates unit-normalized Gemini text-embedding-004 vectors on chunks."""
         if not (api_key and api_key.strip().startswith("AIzaSy")):
@@ -439,6 +492,147 @@ class ClinicalVectorStore:
         except Exception as exc:
             logger.debug("Skipping persistent embedding write: %s", exc)
             return 0
+
+
+CLINICAL_SYNONYMS: Dict[str, List[str]] = {
+    "paracetamol": ["acetaminophen", "dolo", "crocin"],
+    "acetaminophen": ["paracetamol", "dolo", "tylenol"],
+    "hepatic injury": ["liver toxicity", "hepatotoxicity", "liver failure", "liver injury"],
+    "liver toxicity": ["hepatic injury", "hepatotoxicity", "liver failure", "liver injury"],
+    "hepatotoxicity": ["hepatic injury", "liver toxicity", "liver failure", "liver injury"],
+    "hepatic": ["liver", "hepatotoxicity"],
+    "liver": ["hepatic", "hepatotoxicity"],
+    "toxicity": ["injury", "poisoning", "overdose"],
+    "injury": ["toxicity", "failure", "damage"],
+    "renal": ["kidney", "nephrotoxicity"],
+    "kidney": ["renal", "nephrotoxicity"],
+    "nephrotoxicity": ["kidney injury", "renal impairment"],
+    "gastric": ["stomach", "gi", "gastrointestinal"],
+    "stomach": ["gastric", "gi", "gastrointestinal"],
+    "bleeding": ["hemorrhage", "ulceration"],
+    "hemorrhage": ["bleeding", "ulceration"],
+    "pregnancy": ["pregnant", "gestation", "fetal"],
+    "pregnant": ["pregnancy", "gestation", "fetal"],
+    "cardiovascular": ["heart", "myocardial", "stroke", "thrombotic"],
+    "heart": ["cardiovascular", "myocardial", "cardiac"],
+    "diabetes": ["glucose", "hyperglycemia", "antihyperglycemic"],
+    "sugar": ["glucose", "diabetes"],
+    "drowsiness": ["sedation", "somnolence"],
+    "nsaid": ["ibuprofen", "anti-inflammatory"],
+    "ppi": ["pantoprazole", "proton pump inhibitor", "acid"],
+    "antibiotic": ["amoxicillin", "antimicrobial", "bacterial"],
+}
+
+
+_CLINICAL_STOPWORDS = {
+    "and", "or", "the", "for", "not", "with", "from", "that", "this",
+    "into", "are", "was", "were", "can", "may", "use", "used", "using",
+    "in", "of", "to", "on", "by", "at", "an", "as", "is", "be",
+}
+
+
+def _tokenize_clinical_text(text: str) -> List[str]:
+    import re as _re
+    return [
+        tok
+        for tok in _re.findall(r"[a-z0-9]{2,}", text.lower())
+        if tok not in _CLINICAL_STOPWORDS
+    ]
+
+
+def _build_query_concept_groups(query: str) -> List[set]:
+    """Builds one synonym-expanded token set per meaningful query token."""
+    q_lower = query.lower().strip()
+    orig_tokens = _tokenize_clinical_text(q_lower)
+    if not orig_tokens:
+        return []
+
+    phrase_expansions: List[str] = []
+    for term, synonyms in CLINICAL_SYNONYMS.items():
+        if " " in term and term in q_lower:
+            phrase_expansions.extend(synonyms)
+    phrase_syn_tokens = {
+        tok for syn in phrase_expansions for tok in _tokenize_clinical_text(syn)
+    }
+
+    groups: List[set] = []
+    for tok in orig_tokens:
+        group = {tok}
+        for syn in CLINICAL_SYNONYMS.get(tok, []):
+            group.update(_tokenize_clinical_text(syn))
+        group.update(phrase_syn_tokens)
+        groups.append(group)
+    return groups
+
+
+def expand_clinical_query(query: str) -> Dict[str, float]:
+    """Tokenizes query and adds weighted clinical synonym expansions."""
+    q_lower = query.lower().strip()
+    weights: Dict[str, float] = {}
+    for tok in _tokenize_clinical_text(q_lower):
+        weights[tok] = max(weights.get(tok, 0.0), 1.0)
+
+    # Phrase-level and token-level synonym expansion
+    for term, synonyms in CLINICAL_SYNONYMS.items():
+        if term in q_lower:
+            for syn in synonyms:
+                for syn_tok in _tokenize_clinical_text(syn):
+                    if syn_tok not in weights:
+                        weights[syn_tok] = 0.85
+    return weights
+
+
+class BM25Index:
+    """Pure-Python Okapi BM25 scorer over MonographChunk records."""
+
+    def __init__(self, chunks: List[MonographChunk], k1: float = 1.5, b: float = 0.75) -> None:
+        from collections import Counter as _Counter
+        import math as _math
+
+        self.k1 = k1
+        self.b = b
+        self.num_docs = len(chunks)
+        self.doc_tf: List[Dict[str, int]] = []
+        self.doc_len: List[int] = []
+        df: Dict[str, int] = {}
+
+        for chunk in chunks:
+            full_text = f"{chunk.medicine_name} {chunk.section} {chunk.text}"
+            tokens = _tokenize_clinical_text(full_text)
+            counts = dict(_Counter(tokens))
+            self.doc_tf.append(counts)
+            self.doc_len.append(len(tokens))
+            for tok in counts:
+                df[tok] = df.get(tok, 0) + 1
+
+        self.avg_doc_len = (sum(self.doc_len) / self.num_docs) if self.num_docs > 0 else 1.0
+        self.idf: Dict[str, float] = {
+            tok: _math.log((self.num_docs - freq + 0.5) / (freq + 0.5) + 1.0)
+            for tok, freq in df.items()
+        }
+
+    def score_tokens(self, doc_idx: int, weighted_query_tokens: Dict[str, float]) -> float:
+        """Computes weighted Okapi BM25 score for doc_idx against expanded query tokens."""
+        if doc_idx < 0 or doc_idx >= self.num_docs or not weighted_query_tokens:
+            return 0.0
+        tf_map = self.doc_tf[doc_idx]
+        d_len = self.doc_len[doc_idx]
+        if d_len == 0:
+            return 0.0
+
+        norm_len = 1.0 - self.b + self.b * (d_len / (self.avg_doc_len or 1.0))
+        score = 0.0
+        for tok, q_weight in weighted_query_tokens.items():
+            tf = tf_map.get(tok, 0)
+            if tf <= 0:
+                continue
+            idf = self.idf.get(tok, 0.0)
+            score += q_weight * idf * (tf * (self.k1 + 1.0)) / (tf + self.k1 * norm_len)
+        return score
+
+    def score(self, doc_idx: int, query_text: str) -> float:
+        """Scores a document directly from raw query string with synonym expansion."""
+        return self.score_tokens(doc_idx, expand_clinical_query(query_text))
 
 
 # Global singleton instance

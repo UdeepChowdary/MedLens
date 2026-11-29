@@ -295,7 +295,12 @@ class ClinicalRAGService:
             else:
                 scored_matches = []
         else:
-            scored_matches = clinical_vector_store.search(query_vector, top_k=top_k, threshold=offline_threshold)
+            scored_matches = clinical_vector_store.search_hybrid(
+                request.query,
+                query_vector,
+                top_k=top_k,
+                threshold=offline_threshold,
+            )
 
         # Automatic fallback to 512d offline search if online embedding failed, was partial, or yielded 0 matches
         if not used_online_vectors and len(query_vector) != 512:
@@ -304,7 +309,12 @@ class ClinicalRAGService:
                 len(query_vector),
             )
             offline_vector = _compute_offline_embedding(request.query)
-            scored_matches = clinical_vector_store.search(offline_vector, top_k=top_k, threshold=offline_threshold)
+            scored_matches = clinical_vector_store.search_hybrid(
+                request.query,
+                offline_vector,
+                top_k=top_k,
+                threshold=offline_threshold,
+            )
 
         retrieved_schemas: List[RetrievedChunkSchema] = []
         for chunk, score in scored_matches:

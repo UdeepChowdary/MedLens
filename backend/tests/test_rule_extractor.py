@@ -56,3 +56,33 @@ def test_empty_text_abstains():
     assert res.verification_status == VerificationState.UNABLE_TO_VERIFY
     assert res.abstention_reason is not None
 
+
+
+
+def test_indian_strip_metadata_and_no_weight_misparse() -> None:
+    """Verifies Indian strip batch, expiry, Schedule H1 extraction without misparsing 10G as strength."""
+    from app.services.extraction.rule_baseline import RuleBasedExtractor
+
+    extractor = RuleBasedExtractor()
+    sample_text = (
+        "DOLO-650 IP\n"
+        "Paracetamol 650 mg\n"
+        "B.No. AB1234\n"
+        "MFG 05/2025 EXP 04/2027\n"
+        "SCHEDULE H1 PRESCRIPTION DRUG\n"
+        "Net Wt 10G"
+    )
+    result = extractor.extract(sample_text)
+    assert result.batch_number == "AB1234"
+    assert result.expiry_date is not None and "04/2027" in result.expiry_date
+    assert result.regulatory_schedule == "Schedule H1"
+    assert result.is_expired is False
+
+    # 10G in Net Wt must NOT appear as an extracted active strength
+    for ing in result.ingredients:
+        st = ing.get("strength") or {}
+        if st.get("numeric_value") == 10.0:
+            assert (st.get("unit") or "").lower() not in ("g", "gm", "mg")
+
+    expired_res = extractor.extract("Paracetamol 500 mg\nB.No. XY99\nEXP 01/2020")
+    assert expired_res.is_expired is True

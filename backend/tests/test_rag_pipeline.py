@@ -254,3 +254,72 @@ async def test_rag_aquery_db_synonym_recall(db_session):
     assert any("Paracetamol" in c.medicine_name or "Dolo" in c.medicine_name for c in res.retrieved_chunks)
     assert len(clinical_vector_store.chunks) > 10
 
+
+
+
+def test_hybrid_bm25_and_clinical_synonym_recall() -> None:
+    """Verifies hybrid cosine+BM25 search and clinical synonym expansion (hepatic injury <-> liver toxicity)."""
+    from app.services.rag.rag_service import ensure_vector_store_seeded
+    from app.services.rag.vector_store import (
+        ClinicalVectorStore,
+        _compute_offline_embedding,
+    )
+
+    ensure_vector_store_seeded()
+
+    # 1. Seeded Paracetamol hepatotoxicity / liver injury chunk matches "hepatic injury"
+    seeded_matches = clinical_vector_store.search_hybrid(
+        "hepatic injury",
+        _compute_offline_embedding("hepatic injury"),
+        top_k=3,
+        threshold=0.25,
+    )
+    assert len(seeded_matches) > 0
+    assert any("Paracetamol" in c.medicine_name for c, _ in seeded_matches)
+
+    # 2. Controlled isolation check for bidirectional synonym expansion
+    isolated_store = ClinicalVectorStore()
+    isolated_store.add_chunk(
+        chunk_id="syn-liver-toxicity",
+        medicine_name="Acetaminophen",
+        source_name="Test Monograph",
+        source_url="https://example.org/liver",
+        jurisdiction="US",
+        section="BOXED WARNING",
+        text="Overdose causes severe liver toxicity and acute hepatocellular necrosis.",
+    )
+    isolated_store.add_chunk(
+        chunk_id="syn-unrelated",
+        medicine_name="Ascorbic Acid",
+        source_name="Test Supplement",
+        source_url="https://example.org/vitc",
+        jurisdiction="US",
+        section="NUTRITION",
+        text="Water-soluble vitamin supporting collagen synthesis and dietary intake.",
+    )
+
+    fwd = isolated_store.search_hybrid(
+        "hepatic injury",
+        _compute_offline_embedding("hepatic injury"),
+        top_k=2,
+        threshold=0.25,
+    )
+    assert len(fwd) >= 1
+    assert fwd[0][0].chunk_id == "syn-liver-toxicity"
+
+    isolated_store.add_chunk(
+        chunk_id="syn-hepatic-injury",
+        medicine_name="Paracetamol",
+        source_name="IPC",
+        source_url="https://example.org/ipc",
+        jurisdiction="IN",
+        section="SAFETY",
+        text="Exceeding maximum daily dosage may precipitate acute hepatic injury.",
+    )
+    rev = isolated_store.search_hybrid(
+        "liver toxicity",
+        _compute_offline_embedding("liver toxicity"),
+        top_k=2,
+        threshold=0.25,
+    )
+    assert any(c.chunk_id == "syn-hepatic-injury" for c, _ in rev)

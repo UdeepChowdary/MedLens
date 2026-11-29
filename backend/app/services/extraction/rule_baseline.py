@@ -1,5 +1,6 @@
 """Deterministic rule-based medicine ingredient extraction baseline per Blueprint Section 6.3."""
 
+from datetime import datetime, timezone
 from difflib import SequenceMatcher
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -43,6 +44,10 @@ class RuleExtractionResult(BaseModel):
     extracted_entities: List[ExtractedCandidate] = Field(default_factory=list)
     raw_text: str
     abstention_reason: Optional[str] = None
+    batch_number: Optional[str] = None
+    expiry_date: Optional[str] = None
+    regulatory_schedule: Optional[str] = None
+    is_expired: Optional[bool] = None
 
 
 # Curated baseline active ingredient dictionary and verified synonym mappings
@@ -130,6 +135,53 @@ HEADER_PATTERNS = [
 STRENGTH_REGEX = re.compile(
     r"\b(\d+(?:\.\d+)?)\s*(mg|mcg|ug|g|ml|% w/v|% w/w|iu)\b", re.IGNORECASE
 )
+
+BATCH_REGEX = re.compile(
+    r"\b(?:B\.?\s*No\.?|Batch\s*(?:No\.?)?|Lot\s*(?:No\.?)?)\s*[:.\-\s]*([A-Z0-9][A-Z0-9\-\/]{2,20})\b",
+    re.IGNORECASE,
+)
+
+EXPIRY_REGEX = re.compile(
+    r"\b(?:EXP(?:IRY)?(?:\s*DATE)?|USE\s*BEFORE)\s*[:.\-\s]*"
+    r"((?:0?[1-9]|1[0-2])\s*[\/\-\.]\s*(?:20\d{2}|\d{2})|"
+    r"(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*[\s\-\/]*(?:20\d{2}|\d{2}))\b",
+    re.IGNORECASE,
+)
+
+SCHEDULE_REGEX = re.compile(
+    r"\bSCHEDULE[\s\-]*(H1|H|X|G)\b",
+    re.IGNORECASE,
+)
+
+_MONTH_MAP = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+
+
+def _check_is_expired(expiry_str: Optional[str]) -> Optional[bool]:
+    """Conservatively checks if an extracted expiry string is strictly before the current month."""
+    if not expiry_str:
+        return None
+    clean = expiry_str.strip().lower()
+    num_match = re.match(r"^(0?[1-9]|1[0-2])\s*[\/\-\.]\s*(20\d{2}|\d{2})$", clean)
+    month: Optional[int] = None
+    year: Optional[int] = None
+    if num_match:
+        month = int(num_match.group(1))
+        yr_raw = num_match.group(2)
+        year = int(yr_raw) if len(yr_raw) == 4 else (2000 + int(yr_raw))
+    else:
+        txt_match = re.match(r"^([a-z]{3,9})[\s\-\/]*(20\d{2}|\d{2})$", clean)
+        if txt_match:
+            month = _MONTH_MAP.get(txt_match.group(1)[:4]) or _MONTH_MAP.get(txt_match.group(1)[:3])
+            yr_raw = txt_match.group(2)
+            year = int(yr_raw) if len(yr_raw) == 4 else (2000 + int(yr_raw))
+
+    if month is None or year is None or not (1 <= month <= 12):
+        return None
+    now = datetime.now(timezone.utc)
+    return (year, month) < (now.year, now.month)
 
 
 _NOISE_RESCUE_STOPWORDS = {
@@ -304,9 +356,64 @@ class RuleBasedExtractor:
                     )
                 )
 
-        # 4. Detect Strengths
+        # 3b. Detect Batch/Lot, Expiry Date, and Regulatory Schedule metadata
+        metadata_spans: List[Tuple[int, int]] = []
+        batch_number: Optional[str] = None
+        batch_match = BATCH_REGEX.search(clean_text)
+        if batch_match:
+            candidate_batch = batch_match.group(1).strip()
+            if candidate_batch.upper() not in {"MFG", "EXP", "DATE"}:
+                batch_number = candidate_batch
+                metadata_spans.append((batch_match.start(), batch_match.end()))
+                extracted_entities.append(
+                    ExtractedCandidate(
+                        label="BATCH_NUMBER",
+                        raw_text=batch_match.group(0),
+                        normalized_value=batch_number,
+                        start_char=batch_match.start(),
+                        end_char=batch_match.end(),
+                        confidence=0.92,
+                    )
+                )
+
+        expiry_date: Optional[str] = None
+        exp_match = EXPIRY_REGEX.search(clean_text)
+        if exp_match:
+            expiry_date = re.sub(r"\s+", " ", exp_match.group(1).strip())
+            metadata_spans.append((exp_match.start(), exp_match.end()))
+            extracted_entities.append(
+                ExtractedCandidate(
+                    label="EXPIRY_DATE",
+                    raw_text=exp_match.group(0),
+                    normalized_value=expiry_date,
+                    start_char=exp_match.start(),
+                    end_char=exp_match.end(),
+                    confidence=0.92,
+                )
+            )
+        is_expired = _check_is_expired(expiry_date)
+
+        regulatory_schedule: Optional[str] = None
+        sched_match = SCHEDULE_REGEX.search(clean_text)
+        if sched_match:
+            regulatory_schedule = f"Schedule {sched_match.group(1).upper()}"
+            metadata_spans.append((sched_match.start(), sched_match.end()))
+            extracted_entities.append(
+                ExtractedCandidate(
+                    label="REGULATORY_SCHEDULE",
+                    raw_text=sched_match.group(0),
+                    normalized_value=regulatory_schedule,
+                    start_char=sched_match.start(),
+                    end_char=sched_match.end(),
+                    confidence=0.95,
+                )
+            )
+
+        # 4. Detect Strengths (excluding spans inside Batch/Expiry metadata so lot codes like 10G aren't misparsed)
         strength_matches: List[Tuple[str, float, str, int, int]] = []
         for m in STRENGTH_REGEX.finditer(clean_text):
+            if any(not (m.end() <= s0 or m.start() >= s1) for s0, s1 in metadata_spans):
+                continue
             raw_str = m.group(0)
             val = float(m.group(1))
             unit = m.group(2).lower()
@@ -405,6 +512,10 @@ class RuleBasedExtractor:
                 extracted_entities=extracted_entities,
                 raw_text=clean_text,
                 abstention_reason="No recognized active pharmaceutical ingredient detected in text.",
+                batch_number=batch_number,
+                expiry_date=expiry_date,
+                regulatory_schedule=regulatory_schedule,
+                is_expired=is_expired,
             )
 
         all_have_strengths = all(c["strength"] is not None for c in compositions_result)
@@ -427,4 +538,8 @@ class RuleBasedExtractor:
             ingredients=compositions_result,
             extracted_entities=extracted_entities,
             raw_text=clean_text,
+            batch_number=batch_number,
+            expiry_date=expiry_date,
+            regulatory_schedule=regulatory_schedule,
+            is_expired=is_expired,
         )
