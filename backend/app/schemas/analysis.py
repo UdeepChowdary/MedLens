@@ -21,6 +21,20 @@ class TextAnalysisRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=255, description="Brand name or generic active salt.")
 
 
+class AnalysisConfirmItem(BaseModel):
+    """Single user-confirmed or edited active ingredient and dosage strength."""
+    canonical_name: str = Field(..., min_length=2, max_length=150)
+    strength_numeric: Optional[float] = Field(default=None, gt=0)
+    strength_unit: str = Field(default="mg", min_length=1, max_length=32)
+    basis: Optional[str] = Field(default="per tablet", max_length=64)
+
+
+class AnalysisConfirmRequest(BaseModel):
+    """Payload for inline salt/strength re-verification (PATCH /api/v1/analyses/{id}/confirm)."""
+    ingredients: List[AnalysisConfirmItem] = Field(..., min_length=1, max_length=10)
+    product_name: Optional[str] = Field(default=None, max_length=255)
+
+
 class AnalysisCreateResponse(BaseModel):
     """Initial response returned upon image ingestion."""
     analysis_id: str = Field(description="Unique UUID tracking this analysis.")
@@ -59,6 +73,10 @@ class AnalysisResponse(BaseModel):
         default=None,
         description="Detailed provenance of the OCR engine execution and fallback status."
     )
+    batch_number: Optional[str] = Field(default=None, description="Extracted packaging batch/lot identifier.")
+    expiry_date: Optional[str] = Field(default=None, description="Extracted packaging expiry date string.")
+    regulatory_schedule: Optional[str] = Field(default=None, description="Regulatory schedule classification (e.g. Schedule H, H1).")
+    is_expired: Optional[bool] = Field(default=None, description="True only when expiry date is unambiguously parsed in the past.")
     sources: List[EvidenceSourceSchema] = Field(default_factory=list, description="All evidence sources consulted.")
     limitations: List[str] = Field(
         default_factory=lambda: [

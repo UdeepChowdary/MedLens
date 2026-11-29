@@ -56,3 +56,7 @@ class ProductReport(BaseModel):
     dosage_form: str = Field(description="Physical presentation, e.g. Tablet, Capsule, Syrup.")
     manufacturer: Optional[str] = Field(default=None, description="Manufacturing pharmaceutical company.")
     is_verified: bool = Field(default=False, description="Whether product matches verified catalog.")
+    batch_number: Optional[str] = Field(default=None, description="Extracted packaging batch/lot identifier.")
+    expiry_date: Optional[str] = Field(default=None, description="Extracted packaging expiry date string.")
+    regulatory_schedule: Optional[str] = Field(default=None, description="Indian regulatory schedule classification (e.g. Schedule H, H1).")
+    is_expired: Optional[bool] = Field(default=None, description="True only when expiry date is unambiguously parsed in the past.")

@@ -143,3 +143,130 @@ async def test_text_analysis_service_multi_salt(db_session: AsyncSession):
     assert "Serratiopeptidase" in ingredient_names
     assert report.confidence.ocr_quality == 1.0
     assert len(report.safety_profile.contraindications) > 0
+
+
+
+def test_patch_confirm_reverification_and_ownership(client: TestClient) -> None:
+    """Verifies PATCH /confirm ownership guards, confidence recomputation, and audit preservation."""
+    import asyncio
+    import uuid
+    from app.database.session import async_session_factory
+    from app.models.analysis import Analysis
+    from app.schemas.analysis import AnalysisResponse, MultidimensionalConfidence
+    from app.schemas.common import VerificationState
+    from app.schemas.product import ProductReport, SafetyProfile
+
+    owner_headers = {"X-Session-ID": "sess-confirm-owner-01"}
+    attacker_headers = {"X-Session-ID": "sess-confirm-attacker-02"}
+
+    # 1. Missing analysis returns 404
+    missing_resp = client.patch(
+        "/api/v1/analyses/nonexistent-confirm-id/confirm",
+        headers=owner_headers,
+        json={"ingredients": [{"canonical_name": "Paracetamol", "strength_numeric": 650, "strength_unit": "mg"}]},
+    )
+    assert missing_resp.status_code == 404
+
+    # 2. Unassigned legacy scan (session_id=None) returns 403
+    legacy_id = f"legacy-confirm-{uuid.uuid4().hex[:8]}"
+    legacy_report = AnalysisResponse(
+        analysis_id=legacy_id,
+        status=VerificationState.NEEDS_CONFIRMATION,
+        processing_time_ms=10,
+        confidence=MultidimensionalConfidence(
+            ocr_quality=0.8,
+            extraction_quality=0.4,
+            identity_confidence=0.72,
+            evidence_coverage=0.5,
+        ),
+        product=ProductReport(detected_name="Unknown Strip", dosage_form="Tablet", is_verified=False),
+        safety_profile=SafetyProfile(purpose_summary="Unknown"),
+        audit_hash="legacy-hash-123",
+    )
+
+    async def _seed_legacy():
+        async with async_session_factory() as session:
+            session.add(
+                Analysis(
+                    id=legacy_id,
+                    session_id=None,
+                    status=VerificationState.NEEDS_CONFIRMATION.value,
+                    image_sha256="legacy-hash-123",
+                    processing_time_ms=10,
+                    confidence_aggregate=0.72,
+                    model_version="v0.2.0-test",
+                    report_json=legacy_report.model_dump_json(),
+                )
+            )
+            await session.commit()
+
+    asyncio.run(_seed_legacy())
+    legacy_resp = client.patch(
+        f"/api/v1/analyses/{legacy_id}/confirm",
+        headers=owner_headers,
+        json={"ingredients": [{"canonical_name": "Paracetamol", "strength_numeric": 500}]},
+    )
+    assert legacy_resp.status_code == 403
+
+    # 3. Create owner scan and verify cross-session 403 + valid re-verification
+    create_resp = client.post(
+        "/api/v1/analyses/text",
+        headers=owner_headers,
+        json={"query": "Unknown Unmatched Salt 100mg"},
+    )
+    assert create_resp.status_code == 201
+    analysis_id = create_resp.json()["analysis_id"]
+
+    before_resp = client.get(f"/api/v1/analyses/{analysis_id}", headers=owner_headers)
+    assert before_resp.status_code == 200
+    before_data = before_resp.json()
+
+    # Cross-session must fail with 403
+    forbidden_resp = client.patch(
+        f"/api/v1/analyses/{analysis_id}/confirm",
+        headers=attacker_headers,
+        json={"ingredients": [{"canonical_name": "Paracetamol", "strength_numeric": 650}]},
+    )
+    assert forbidden_resp.status_code == 403
+
+    # Unknown salt must NOT force VERIFIED
+    unverified_resp = client.patch(
+        f"/api/v1/analyses/{analysis_id}/confirm",
+        headers=owner_headers,
+        json={"ingredients": [{"canonical_name": "Xyznonexistentsalt999", "strength_numeric": 250, "strength_unit": "mg"}]},
+    )
+    assert unverified_resp.status_code == 200
+    assert unverified_resp.json()["status"] == VerificationState.UNABLE_TO_VERIFY.value
+
+    # Confirmed Paracetamol 650 mg re-grounds cleanly and preserves audit_hash/ocr_metadata
+    confirm_resp = client.patch(
+        f"/api/v1/analyses/{analysis_id}/confirm",
+        headers=owner_headers,
+        json={
+            "ingredients": [
+                {
+                    "canonical_name": "Paracetamol",
+                    "strength_numeric": 650,
+                    "strength_unit": "mg",
+                    "basis": "per tablet",
+                }
+            ],
+            "product_name": "Dolo 650",
+        },
+    )
+    assert confirm_resp.status_code == 200
+    confirmed = confirm_resp.json()
+    assert confirmed["audit_hash"] == before_data["audit_hash"]
+    assert confirmed["ocr_metadata"] == before_data["ocr_metadata"]
+    assert confirmed["active_ingredients"][0]["canonical_name"] == "Paracetamol"
+    assert confirmed["active_ingredients"][0]["strength"]["numeric_value"] == 650.0
+    assert confirmed["confidence"]["identity_confidence"] >= 0.90
+    assert confirmed["status"] in (
+        VerificationState.VERIFIED.value,
+        VerificationState.PARTIALLY_VERIFIED.value,
+    )
+
+    # Persisted state survives subsequent GET
+    after_resp = client.get(f"/api/v1/analyses/{analysis_id}", headers=owner_headers)
+    assert after_resp.status_code == 200
+    assert after_resp.json()["active_ingredients"][0]["canonical_name"] == "Paracetamol"
