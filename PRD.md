@@ -127,24 +127,24 @@ MedLens operates strictly as an **educational, informational, and verification p
 ## 5. Functional Requirements (FR)
 
 ### FR-1: Image Capture & Quality Diagnostics
-* **FR-1.1:** The system shall allow users to capture an image directly using the device camera (WebRTC / HTML5 MediaDevices API) or upload existing image files (`.jpg`, `.jpeg`, `.png`, `.webp`, maximum size $15\text{ MB}$).
-* **FR-1.2:** The system shall perform client-side and server-side image quality diagnostics:
-  * Check image resolution (minimum $300 \times 300\text{ px}$).
-  * Compute blur variance using the Laplacian operator ($\sigma_L^2$). If $\sigma_L^2 < 100.0$, the system shall reject the image with a descriptive error: `ERR_IMAGE_BLURRY` ("Packaging image is too blurry. Please steady your camera and ensure good lighting").
-  * Calculate image SHA-256 digest to prevent duplicate processing of identical uploads.
+* **FR-1.1:** The system shall allow users to capture an image directly using the device camera (WebRTC / HTML5 MediaDevices API with rear camera ideal `1920x1080`, multi-camera switching, Android torch toggle, and iOS `visibilitychange` recovery) or upload existing image files (`.jpg`, `.jpeg`, `.png`, `.webp`, maximum size $15\text{ MB}$). Before upload, client-side optimization (`imageOptimizer.ts`) performs EXIF-aware decoding, optional blister guide-frame cropping, and bounded `<= 1600px` JPEG resizing (skipping tiny `<= 350 KB` samples).
+* **FR-1.2:** The system shall perform server-side image quality diagnostics:
+  * Enforce a $25\text{ MP}$ pre-decode pixel cap, check magic byte MIME signatures, and validate minimum resolution ($300 \times 300\text{ px}$).
+  * Compute blur variance using the Laplacian operator ($\sigma_L^2$). If $\sigma_L^2 < 100.0$, the system shall reject the image with `ERR_IMAGE_BLURRY`.
+  * Calculate image SHA-256 digest and optionally process asynchronously (`POST /api/v1/analyses?async_mode=true`) with real-time progress via `/status` and SSE `/stream`.
 * **FR-1.3:** Multimodal Manual Medicine Search Fallback:
   * The system shall provide an intuitive manual text lookup fallback (`POST /api/v1/analyses/text`) on the scan page for instances where medicine blister strips have been cut by a pharmacy, torn, half-consumed, or missing printed text panels.
   * The text intake shall resolve brand trade names (e.g., *Zerodol-SP*, *Telma 40*, *Augmentin 625 Duo*, *Dolo 650*) and generic chemical salts into their multi-ingredient active compositions via `ProductIngredient` relations.
   * The generated report shall conform identically to the optical analysis schema (`AnalysisResponse`), eliminating OCR errors with an assigned optical confidence of $1.0$ while performing canonical INN normalization, boxed warning extraction, and personalized safety cross-checks.
 
 ### FR-2: Optical Character Recognition (OCR) Engine
-* **FR-2.1:** The system shall dispatch preprocessed images through a dual OCR pipeline (PaddleOCR as primary high-precision text detector, with Tesseract OCR fallback).
-* **FR-2.2:** The OCR engine shall extract raw text lines along with their 2D bounding box spatial coordinates (`[x_min, y_min, x_max, y_max]`) and token confidence scores ($0.0 - 1.0$).
-* **FR-2.3:** The OCR post-processor shall reconstruct multi-line composition panels (e.g., `"Each film coated tablet contains: Paracetamol IP 650 mg"`).
+* **FR-2.1:** The system shall dispatch preprocessed images through a configurable OCR pipeline defaulting to lightweight **Tesseract-OCR** (`OCR_PRIMARY_ENGINE=tesseract`, `OCR_ENABLE_PADDLE=false`) in 512MB cloud containers, with optional **PaddleOCR** support when explicitly enabled (`OCR_ENABLE_PADDLE=true`).
+* **FR-2.2:** The OCR engine shall extract raw text lines along with token confidence scores ($0.0 - 1.0$) and execution provenance (`ocr_metadata`).
+* **FR-2.3:** The OCR post-processor shall reconstruct multi-line composition panels and support inline user correction (`PATCH /api/v1/analyses/{id}/confirm`) via `SaltConfirmationBar` without re-uploading images.
 
-### FR-3: Active Salt & Dosage Extraction
-* **FR-3.1:** The system shall extract active pharmaceutical ingredients (APIs), strengths, units of measurement (`mg`, `mcg`, `g`, `ml`, `IU`, `w/v`, `w/w`), and pharmacopeial standards (`IP`, `BP`, `USP`).
-* **FR-3.2:** The system shall separate therapeutic active salts from inactive excipients, binders, disintegrants, and colorants (e.g., *Titanium Dioxide*, *Starch*, *Sunset Yellow*).
+### FR-3: Active Salt, Dosage & Strip Metadata Extraction
+* **FR-3.1:** The system shall extract active pharmaceutical ingredients (APIs), strengths, units of measurement (`mg`, `mcg`, `g`, `ml`, `IU`, `w/v`, `w/w`), and pharmacopeial standards (`IP`, `BP`, `USP`), while excluding batch/lot codes and net-weight labels from strength parsing.
+* **FR-3.2:** The system shall extract packaging **Batch/Lot (`B.No.`)**, **Expiry Date (`EXP`)**, conservative `is_expired` warnings, and **Indian Schedule H / H1 / X / G** regulatory flags (cross-checked against `INDIAN_PHARMACOPOEIA_REGISTRY`), rendering them as `"OCR Detected — Verify on Physical Strip"` badges.
 * **FR-3.3:** The system shall support multi-ingredient combination formulations (e.g., *Amoxicillin 500 mg + Potassium Clavulanate 125 mg*).
 
 ### FR-4: INN Normalization & Pharmacopeial Grounding
@@ -175,21 +175,21 @@ MedLens operates strictly as an **educational, informational, and verification p
   * Price vs. Generic Savings Estimation.
   * Manufacturer Quality Standards.
 
-### FR-7: Patient Profile & Personalized Contraindication Engine
-* **FR-7.1:** The system shall allow authenticated users to maintain a persistent health profile containing:
+### FR-7: Patient Profile, 1-Click Daily Medications & Personalized Contraindication Engine
+* **FR-7.1:** The system shall allow users to maintain a health profile (synced to Firestore when signed in) containing:
   * Age, gender, pregnancy/lactation status.
   * Pre-existing medical conditions (e.g., *Chronic Kidney Disease*, *Hypertension*, *Type 2 Diabetes*, *Gastric Ulcers*).
   * Known drug allergies (e.g., *Penicillin*, *Sulfa drugs*, *NSAIDs*).
-  * Current daily medications.
+  * Current daily medications, including **1-click "Add to My Daily Medications"** toggles on `results/[id]` and `history` (with self-deduplication via `filterOtherDailyMedications` so scanning a current med never fires false self-duplicate warnings).
 * **FR-7.2:** During each packaging analysis, the system shall execute real-time personalized safety checks:
   * **Drug-Condition Alerts:** Warning if the scanned active salt is contraindicated for the patient's recorded conditions (e.g., *Ibuprofen* contraindicated in active peptic ulcer disease).
   * **Drug-Drug Interaction Warnings:** Flagging adverse interactions with currently active medications (e.g., *Sildenafil* + *Nitrates*, or *Warfarin* + *Aspirin*).
   * **Severity Tiering:** Categorized into `CRITICAL (Red)`, `MODERATE (Yellow)`, and `INFO (Blue)`.
 
-### FR-8: User Authentication, History & Audit Logs
-* **FR-8.1:** The system shall support secure user authentication via Google OAuth 2.0 and Email/Password using Firebase Authentication.
-* **FR-8.2:** The system shall maintain an audit history of all completed scans with timestamp, extracted composition, and verification status for patient reference.
-* **FR-8.3:** Users shall have full autonomy to delete historical scan logs and export reports to PDF.
+### FR-8: User Authentication, Guest Session Isolation, History & Privacy Purge
+* **FR-8.1:** The system shall support Firebase Authentication (`Google OAuth 2.0` / Email) with server-side JWT revocation (`POST /api/v1/auth/revoke` + `TokenRevocationStore` + `check_revoked=True`), and isolate unauthenticated guest browsers via cryptographically random `sess_<uuid>` tokens (`ALLOW_DEFAULT_SESSION_FALLBACK=false` in production) rotated on logout.
+* **FR-8.2:** The system shall maintain an auditable, session-scoped scan history (`GET /api/v1/analyses`) with timestamp, extracted composition, and verification status.
+* **FR-8.3:** Users shall have full autonomy to delete individual scans (`DELETE /api/v1/analyses/{id}`), wipe all owned analyses and feedback (`DELETE /api/v1/account/data`), rely on automatic anonymous scan expiry (`ANONYMOUS_SCAN_TTL_DAYS=7`), and export/print reports.
 
 ### FR-9: Streaming Clinical AI Responses (Kalvium Week 2 Milestone)
 * **FR-9.1:** The system shall provide word-by-word streaming responses for the Live Clinical AI Consultant via Server-Sent Events (SSE: `POST /api/v1/personalize/chat/stream`).
@@ -201,10 +201,10 @@ MedLens operates strictly as an **educational, informational, and verification p
 * **FR-10.2:** The AI agent shall autonomously intercept inquiries concerning combination safety (e.g. *Dolo 650 + Combiflam*), execute the tools against the SQL catalog, detect duplicate therapies and clinical contraindications, and synthesize answers strictly grounded in tool outputs.
 * **FR-10.3:** Every tool execution shall generate an auditable `ToolCallTrace` badge rendered on the frontend report page.
 
-### FR-11: Clinical Monograph RAG & Vector Embeddings (Kalvium Week 4 Milestone)
-* **FR-11.1:** The system shall maintain an in-memory vector store of authoritative clinical monographs chunked into semantic passages (`backend/app/services/rag/vector_store.py`).
-* **FR-11.2:** The system shall calculate Cosine Similarity over query embeddings and retrieve top-$K$ passages with provenance metadata (source, section, similarity percentage).
-* **FR-11.3:** The AI engine shall synthesize clinical answers grounded strictly in retrieved passages, outputting inline citations (`[Source 1]`, `[Source 2]`) via `POST /api/v1/personalize/rag/query`.
+### FR-11: Hybrid BM25 + Clinical Monograph RAG & Vector Embeddings (Kalvium Week 4 Milestone)
+* **FR-11.1:** The system shall maintain an in-memory + SQL-persisted (`monograph_embeddings`) store of authoritative clinical monographs chunked into semantic passages (`backend/app/services/rag/vector_store.py`) paired with pure-Python Okapi `BM25Index` and bidirectional `CLINICAL_SYNONYMS` expansion (`"hepatic injury"` <-> `"liver toxicity"`).
+* **FR-11.2:** The system shall score passages via hybrid retrieval (`0.6 * cosine + 0.4 * normalized_bm25 * coverage` in 512d offline mode, or cached 768d Gemini `text-embedding-004` with automatic 512d fallback).
+* **FR-11.3:** The AI engine shall synthesize clinical answers grounded strictly in retrieved passages, outputting inline citations (`[Source 1]`, `[Source 2]`) via `POST /api/v1/personalize/rag/query` (`aquery_rag`).
 
 ---
 
@@ -268,10 +268,10 @@ Scenario: Pharmacist submits clinical verification feedback on a blister pack sc
 | :--- | :--- | :--- | :--- |
 | **NFR-1** | **Performance** | API response time for complete scan pipeline shall not exceed $3.5\text{ s}$ under normal load ($p95 \le 4.2\text{ s}$). | Server processing duration timer |
 | **NFR-2** | **Availability** | The system web interface and REST API shall achieve $99.5\%$ uptime during academic and production hosting. | Uptime monitoring probe |
-| **NFR-3** | **Security & Privacy** | Images uploaded for analysis shall be processed in-memory with a 25MP decompression-bomb pixel cap; no PHI is shared with public third-party models. Enforces strict Firebase JWT verification (no unsigned JWT fallback in production), anchored CORS allowlists, sliding-window rate limiting (`429`), session-isolated `sessionStorage` BYOK key handling, and user-initiated scan deletion (`DELETE /api/v1/analyses/{id}`). | TLS 1.3 encryption in transit, SHA-256 hashed filenames, `401`/`403`/`429` enforcement |
-| **NFR-4** | **Usability** | Mobile-first responsive design supporting screen widths from $320\text{ px}$ (smartphones) to $2560\text{ px}$ (desktop displays), preserving WCAG 2.1 pinch-to-zoom accessibility (no `maximumScale` / `userScalable=false` locks). | Lighthouse Accessibility score $\ge 92/100$ |
-| **NFR-5** | **Scalability** | Stateless API architecture supporting containerized horizontal scaling with SQLite (local development) and PostgreSQL / Neon (production). | Simultaneous connection testing |
-| **NFR-6** | **Extensibility** | Pluggable OCR interface allowing seamless swapping between Tesseract, PaddleOCR, and Cloud Vision without breaking service contracts. | Unified `BaseOCREngine` abstract base class |
+| **NFR-3** | **Security & Privacy** | Images uploaded for analysis shall be processed in-memory with a 25MP decompression-bomb pixel cap; no PHI is shared with public third-party models. Enforces strict Firebase JWT verification + `POST /api/v1/auth/revoke` revocation, per-browser `sess_<uuid>` guest isolation (`ALLOW_DEFAULT_SESSION_FALLBACK=false` in prod), `ANONYMOUS_SCAN_TTL_DAYS=7`, anchored CORS allowlists, sliding-window rate limiting (`429`), session-isolated `sessionStorage` BYOK key handling, PII-scrubbed optional Sentry telemetry, and caller data purge (`DELETE /api/v1/account/data`). | TLS 1.3 transit, SHA-256 hashes, `401`/`403`/`429` enforcement, `scrub_sentry_event` |
+| **NFR-4** | **Usability & Accessibility** | Mobile-first responsive PWA supporting widths from $320\text{ px}$ to $2560\text{ px}$, preserving WCAG 2.1 AA pinch-to-zoom accessibility (no `maximumScale` / `userScalable=false` locks), `>= 44px` hit targets, and `>= 4.5:1` contrast across light, high-contrast, and dark-contrast themes. | Automated `@axe-core/playwright` WCAG 2.1 AA CI gate (`e2e-playwright`) |
+| **NFR-5** | **Scalability & Persistence** | Stateless API architecture supporting PostgreSQL 16 (production with Alembic `001`–`003` + `pg_advisory_lock`) and SQLite (local/CI), dual SQL/MongoDB feedback persistence (`FEEDBACK_STORAGE_BACKEND`), optional Redis state, and `/api/v1/health/ready` readiness probes. | CI `postgres-migrations` zero-drift check & `/health/ready` probe |
+| **NFR-6** | **Extensibility** | Pluggable OCR interface allowing seamless swapping between Tesseract (512MB prod default) and optional PaddleOCR (`OCR_ENABLE_PADDLE`) without breaking service contracts. | Unified `BaseOCREngine` abstract base class |
 | **NFR-7** | **Memory Efficiency** | Backend peak memory consumption during high-resolution phone image processing shall remain strictly below 300MB to fit within 512MB RAM cloud tiers. | Container cgroup memory monitoring |
 | **NFR-8** | **Audit Transparency** | All incoming HTTP requests shall pass through custom audit middleware attaching execution timing (`X-Process-Time-Ms`) and security headers. | Response header inspection |
 
@@ -331,6 +331,7 @@ MedLens satisfies all 14 mandatory competencies defined in the Kalvium academic 
 | **Week 1** | 17 Nov – 21 Nov | **Structured AI Outputs** | `response_mime_type="application/json"` + Pydantic validation (`personalization_service.py`) | ✅ Completed |
 | **Week 2** | 24 Nov – 28 Nov | **Streaming AI Responses** | Server-Sent Events (SSE: `POST /api/v1/personalize/chat/stream`) + `ReadableStream` (`AIStreamingConsultant.tsx`) | ✅ Completed |
 | **Week 3** | 1 Dec – 5 Dec | **Function Calling / Tool Use** | Gemini Tool Calling (`POST /api/v1/personalize/agent/query`) querying `search_medicine_database` & `check_drug_interaction` | ✅ Completed |
-| **Week 4** | 8 Dec – 12 Dec | **RAG — Embeddings & Vector Retrieval** | In-memory Cosine Vector Store + passage chunking + citation grounding (`POST /api/v1/personalize/rag/query`) | ✅ Completed |
+| **Week 4** | 8 Dec – 12 Dec | **RAG — Embeddings & Vector Retrieval** | Hybrid Okapi `BM25Index` + `CLINICAL_SYNONYMS` + dual-space Cosine Vector Store (`monograph_embeddings`, `POST /api/v1/personalize/rag/query`) | ✅ Completed |
+| **10/10 Hardening** | Current | **Async Jobs, Security, A11y & CI** | Async SSE scans + `PATCH /confirm`, `POST /auth/revoke` + `DELETE /account/data`, `sess_<uuid>`, EXP/Batch/Schedule-H badges, `imageOptimizer.ts`, 1-click daily meds, `/health/ready`, Sentry scrubber, Alembic `001`–`003`, Vitest (`22`), Pytest (`247` hermetic + `4` OCR), Playwright+Axe (`6`) | ✅ Verified |
 
 

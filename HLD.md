@@ -17,7 +17,7 @@ The primary objective of the **MedLens High-Level Design (HLD)** is to define th
 
 ### 1.2 Architectural Philosophy: Decoupled Deterministic Verification
 MedLens decouples raw perception and knowledge grounding from generative language models:
-$$\text{Packaging Image} \xrightarrow{\text{OpenCV}} \text{Quality Verified} \xrightarrow{\text{PaddleOCR}} \text{Spatial Tokens} \xrightarrow{\text{INN Normalizer}} \text{Canonical Salts} \xrightarrow{\text{openFDA / IP}} \text{Monograph RAG} \xrightarrow{\text{Constrained LLM}} \text{Clinical Report}$$
+$$\text{Packaging Image} \xrightarrow{\text{Client + OpenCV}} \text{Quality Verified} \xrightarrow{\text{Tesseract / PaddleOCR}} \text{Spatial Tokens} \xrightarrow{\text{INN Normalizer}} \text{Canonical Salts} \xrightarrow{\text{openFDA / IP}} \text{Hybrid BM25+Vector RAG} \xrightarrow{\text{Constrained LLM}} \text{Clinical Report}$$
 
 The Large Language Model (Google Gemini) is **never used as a factual knowledge repository**. It acts exclusively as an explanation, translation, and structured formatting agent operating on top of verified medical monograph records.
 
@@ -27,26 +27,28 @@ The Large Language Model (Google Gemini) is **never used as a factual knowledge 
 └─────────────────────────────────────────────────────────────────────────────────────────────┘
 
        [ CLIENT APPLICATION TIER ]
-         Next.js 16 (App Router) + React 19 + Tailwind CSS + Lucide Icons + Firebase Auth
+         Next.js 16 (App Router, PWA) + React 19 + Firebase Auth + Client imageOptimizer (<=1600px)
+         Per-browser sess_<uuid> guest isolation + SaltConfirmationBar + 1-Click Daily Medications
                                        │
-                                       │ HTTPS / TLS 1.3 (RESTful API & Multipart Form Data)
+                                       │ HTTPS / TLS 1.3 (REST, Multipart & SSE /stream)
                                        ▼
        [ API GATEWAY & ORCHESTRATION TIER ]
-         FastAPI (Python 3.11/3.12) Async ASGI Engine + Custom Audit Middleware + CORS + Pydantic v2
+         FastAPI (Async ASGI) + Audit/Security Headers + Rate Limiter (Memory / Redis) + Optional Sentry
                                        │
          ┌─────────────────────────────┼─────────────────────────────┐
          ▼                             ▼                             ▼
    [ Vision & OCR ]           [ Verification Pipeline ]     [ Clinical Personalization ]
-   • OpenCV Diagnostics       • 3-Tier INN Normalizer       • Patient Profile Matcher
-   • Laplacian Blur ($\sigma^2$)  • openFDA & PubChem Fetcher   • Allergy / CKD / Ulcer Alerts
-   • Tesseract / PaddleOCR    • Indian Pharmacopoeia RAG    • Drug-Drug Interaction Check
+   • OpenCV 25MP/Blur Check   • 3-Tier INN Normalizer       • Patient Profile Matcher
+   • Tesseract (Prod Default) • Rule Extractor (EXP/B.No/H) • Hybrid BM25 + Cosine RAG
+   • PaddleOCR (Optional)     • Inline PATCH /confirm       • Tool Calling & SSE Chat
          │                             │                             │
          └─────────────────────────────┼─────────────────────────────┘
                                        │
                                        ▼
-       [ DUAL-PERSISTENCE DATA STORAGE TIER ]
-       ├── Relational (SQL): SQLAlchemy 2.0 (AsyncIO) ──▶ SQLite / PostgreSQL (Monographs & Drugs)
-       └── NoSQL (Mongo): Motor AsyncIO Collection ──▶ MongoDB 6.0+ (Scan Feedback & Telemetry)
+       [ PERSISTENCE & STORAGE TIER (Alembic 001-003 + Optional MongoDB/Redis) ]
+       ├── Relational (SQL): SQLAlchemy 2.0 (AsyncIO) ──▶ PostgreSQL 16 / SQLite (14 ORM Tables)
+       ├── Feedback Storage: SQL (`feedback_records`) OR MongoDB (`scan_feedback` via FEEDBACK_STORAGE_BACKEND)
+       └── Ephemeral State: Redis / Bounded In-Memory Rate Limits & UID Token Revocation Store
 ```
 
 ---
@@ -73,34 +75,25 @@ The Large Language Model (Google Gemini) is **never used as a factual knowledge 
 ├────────────────────────────────────┬───────────────────────────────────┬───────────────────────────────┤
 │ Tier / Subsystem                   │ Core Technologies                 │ Primary Responsibilities      │
 ├────────────────────────────────────┼───────────────────────────────────┼───────────────────────────────┤
-│ 1. Presentation Tier               │ Next.js 16, React 19,             │ • Responsive UI / UX Dashboard │
-│    (Frontend)                      │ Tailwind CSS, Firebase Client SDK,│ • WebRTC camera frame capture │
-│                                    │ HTML5 Canvas API                  │ • Client-side image validation│
-│                                    │                                   │ • Interactive report cards    │
-├────────────────────────────────────┼───────────────────────────────────┼───────────────────────────────┤
-│ 2. API Ingress & Gateway           │ FastAPI, Starlette,               │ • Routing & URL dispatching   │
-│    (Backend Router)                │ Pydantic v2, CORS Middleware      │ • Payload schema validation   │
-│                                    │                                   │ • Multipart file ingestion    │
-│                                    │                                   │ • Centralized error handling  │
-├────────────────────────────────────┼───────────────────────────────────┼───────────────────────────────┤
-│ 3. Image Preprocessing & OCR       │ OpenCV (cv2), NumPy,              │ • Laplacian blur detection    │
-│    Subsystem                       │ PaddleOCR, Pytesseract            │ • Adaptive binarization (Otsu)│
-│                                    │                                   │ • Perspective deskewing       │
-│                                    │                                   │ • Spatial text line clustering│
-├────────────────────────────────────┼───────────────────────────────────┼───────────────────────────────┤
-│ 4. Pharmaceutical Verification     │ Python Regex, Levenshtein Distance│ • Salt vs. Excipient parsing  │
-│    & Normalization Engine          │ openFDA REST API, PubChem REST,   │ • Alias-to-INN mapping        │
-│                                    │ Indian Pharmacopoeia SQLite Monos │ • Monograph cross-referencing │
-│                                    │                                   │ • Multi-factor confidence math│
-├────────────────────────────────────┼───────────────────────────────────┼───────────────────────────────┤
-│ 5. Clinical AI Engineering &       │ Google Gemini 2.5 Flash SDK,      │ • Structured JSON generation  │
-│    Safety Evaluation Tier          │ Pydantic v2 Models, SSE Stream,   │ • SSE word-by-word streaming  │
-│    (Weeks 1 - 4 Milestones)        │ Function Calling Declarations,    │ • Autonomous DB tool calling  │
-│                                    │ In-Memory Cosine Vector Store     │ • RAG vector search & citations
-├────────────────────────────────────┼───────────────────────────────────┼───────────────────────────────┤
-│ 6. Persistence & Storage Tier      │ SQLAlchemy 2.0 Async,             │ • Analysis history logs       │
-│                                    │ aiosqlite / asyncpg, Firebase Auth│ • Monograph knowledge base    │
-│                                    │                                   │ • User profile records        │
+| 1. Presentation Tier               | Next.js 16, React 19, PWA,        │ • Responsive UI & WCAG 2.1 AA  │
+|    (Frontend)                      | Firebase Client SDK,              │ • Client image resize/crop     │
+|                                    | `imageOptimizer.ts` (Canvas API)  │ • Salt confirmation chip editor│
+|                                    |                                   │ • 1-Click Daily Meds safety UI │
+| 2. API Ingress & Gateway           | FastAPI, Starlette, Pydantic v2,  │ • Async SSE /stream & REST v1  │
+|    (Backend Router)                | SlidingWindow/Redis Rate Limiter, │ • Session/UID auth & `/revoke` │
+|                                    | Optional Sentry PII Scrubber      │ • `/health` & `/health/ready`  │
+| 3. Image Preprocessing & OCR       | OpenCV (cv2), NumPy,              │ • 25MP cap & Laplacian blur    │
+|    Subsystem                       | Pytesseract (prod default),       │ • CLAHE / perspective deskew   │
+|                                    | PaddleOCR (gated `OCR_ENABLE_PADDLE`) │ • Spatial text clustering  │
+| 4. Pharmaceutical Verification     | `rule_baseline.py`, RapidFuzz,    │ • Salts, strengths, excipients │
+|    & Normalization Engine          | openFDA REST, PubChem, IPC Reg,   │ • Batch, Expiry & Schedule H/H1│
+|                                    | `reverify_analysis` (`PATCH /confirm`) │ • Multi-factor confidence math│
+| 5. Clinical AI Engineering &       | Google Gemini 2.5 Flash SDK,      │ • Structured JSON & SSE chat   │
+|    Safety Evaluation Tier          | Function Calling Declarations,    │ • Autonomous DB tool calling   │
+|    (Weeks 1 - 4 Milestones)        | Hybrid BM25 + 512d/768d Vector RAG│ • Synonym-expanded RAG search  │
+| 6. Persistence & Storage Tier      | SQLAlchemy 2.0 Async + Alembic,   │ • 14 relational SQL tables     │
+|                                    | PostgreSQL 16 / SQLite,           │ • SQL/Mongo feedback fallback  │
+|                                    | Optional Motor/MongoDB & Redis    │ • `DELETE /api/v1/account/data`│
 └────────────────────────────────────┴───────────────────────────────────┴───────────────────────────────┘
 ```
 
@@ -124,36 +117,37 @@ sequenceDiagram
     participant DB as SQLite / PostgreSQL Database
 
     User->>Browser: Snap photo or upload blister pack image
-    Browser->>Browser: Client-side resolution check & preview
-    Browser->>Gateway: POST /api/v1/analyses/scan (multipart/form-data)
+    Browser->>Browser: imageOptimizer.ts resize/crop (<=1600px JPEG)
+    Browser->>Gateway: POST /api/v1/analyses?async_mode=true (multipart/form-data + X-Session-ID)
+    Gateway-->>Browser: 202 Accepted {analysis_id, status: "received", stage: "received", progress_pct: 5}
+    Browser->>Gateway: GET /api/v1/analyses/{id}/stream (SSE progress events)
     
-    Gateway->>Preprocessor: Evaluate image clarity & variance
+    Gateway->>Preprocessor: Evaluate 25MP cap & Laplacian variance
     alt Laplacian variance < 100.0 (Blurry Image)
         Preprocessor-->>Gateway: Raise ImageTooBlurryException
-        Gateway-->>Browser: 422 Unprocessable Entity (ERR_IMAGE_BLURRY)
+        Gateway-->>Browser: SSE stage: "failed" (or 422 ERR_IMAGE_BLURRY in sync mode)
         Browser-->>User: Display alert: "Image blurry. Recapture with steady focus."
     else Image is clear
         Preprocessor-->>Gateway: Normalized grayscale & deskewed image array
         
         Gateway->>OCR: Extract raw text tokens & bounding boxes
-        OCR-->>Gateway: Extracted lines: ["Dolo 650", "Paracetamol IP 650mg", "Microcrystalline Cellulose"]
+        OCR-->>Gateway: Extracted lines: ["Dolo 650", "Paracetamol IP 650mg", "B.No...", "EXP..."]
         
-        Gateway->>Normalizer: Extract chemical entities & parse salt strength
-        Normalizer-->>Gateway: Active: {name: "Paracetamol", strength: "650", unit: "mg", standard: "IP"}
-        Normalizer-->>Gateway: Inactive: ["Microcrystalline Cellulose", "Starch"]
+        Gateway->>Normalizer: Extract salts, batch, expiry, Schedule H/H1 & parse strengths
+        Normalizer-->>Gateway: Active: {name: "Paracetamol", strength: "650", unit: "mg"} + Strip Metadata
         
-        Gateway->>RAG: Retrieve canonical monograph for "Paracetamol"
+        Gateway->>RAG: Retrieve canonical monograph & clinical evidence
         RAG-->>Gateway: Returns indications, max daily dose (4000mg), warnings, liver toxicity guidelines
         
-        Gateway->>LLM: Synthesize structured clinical summary (Temp 0.0, Grounded in Monograph)
+        Gateway->>LLM: Synthesize structured clinical summary (when optional AI explanation requested)
         LLM-->>Gateway: Structured JSON {indications, usage, warnings, precautions}
         
         Gateway->>Gateway: Compute multidimensional confidence score
-        Gateway->>DB: Asynchronously commit analysis record & salts
-        DB-->>Gateway: Transaction committed (analysis_id: 104)
+        Gateway->>DB: Asynchronously commit analysis & extracted_entities
+        DB-->>Gateway: Transaction committed (UUID analysis_id)
         
-        Gateway-->>Browser: 200 OK (Full Verification Report JSON payload)
-        Browser-->>User: Render interactive clinical report with safety badges
+        Gateway-->>Browser: SSE stage: "completed" -> GET /api/v1/analyses/{id} (200 OK AnalysisResponse)
+        Browser-->>User: Render report (+ optional inline PATCH /confirm salt chip edit)
     end
 ```
 
@@ -169,7 +163,7 @@ sequenceDiagram
     participant LLM as Google Gemini Engine
 
     User->>Browser: Open Scanned Result -> Click "Personalized Consultation"
-    Browser->>Gateway: POST /api/v1/personalization/analyze {profile, detected_salts}
+    Browser->>Gateway: POST /api/v1/personalize {profile, detected_salts}
     Gateway->>Engine: Match patient conditions & current meds with detected salts
     Engine->>LLM: Prompt with patient profile + verified active salts + clinical rules
     LLM-->>Engine: Structured safety assessment (Critical / Moderate / Safe)
@@ -209,64 +203,75 @@ sequenceDiagram
 
 ## 5. Data Architecture & Entity-Relationship Model
 
+All relational entities are managed by SQLAlchemy 2.0 Async ORM and versioned through Alembic migrations (`001_initial_relational_schema.py`, `002_sync_schema_with_models.py`, `003_scale_telemetry_embeddings.py`, using PostgreSQL `pg_advisory_lock` for safe concurrent startup):
+
 ```mermaid
 erDiagram
-    ANALYSES ||--o{ ANALYSIS_SALTS : contains
-    ANALYSES ||--o{ ANALYSIS_EXCIPIENTS : identifies
-    MONOGRAPHS ||--o{ ANALYSIS_SALTS : grounds
-    USER_PROFILES ||--o{ USER_CONDITIONS : has
-    USER_PROFILES ||--o{ USER_ALLERGIES : reports
-    USER_PROFILES ||--o{ USER_MEDICATIONS : takes
-    ANALYSES }o--|| USER_PROFILES : belongs_to
+    ANALYSES ||--o{ EXTRACTED_ENTITIES : contains
+    ANALYSES ||--o{ ANALYSIS_SOURCES : cites
+    SOURCES ||--o{ ANALYSIS_SOURCES : referenced_by
+    PRODUCTS ||--o{ PRODUCT_INGREDIENTS : composed_of
+    INGREDIENTS ||--o{ PRODUCT_INGREDIENTS : active_in
+    INGREDIENTS ||--o{ INGREDIENT_ALIASES : known_as
+    INGREDIENTS ||--o{ CLINICAL_INFORMATION : documented_in
+    INGREDIENTS ||--o{ MONOGRAPH_EMBEDDINGS : indexed_in
+    INGREDIENTS ||--o{ DRUG_INTERACTIONS : interacts_with
 
     ANALYSES {
-        int id PK
-        string user_id FK
-        string image_path
-        string image_hash
-        string detected_brand_name
-        string manufacturer
-        float confidence_score
+        string id PK "UUID"
+        string session_id "Owner UID or anon:sess_*"
         string status
-        text raw_ocr_text
-        text clinical_summary
+        string image_sha256
+        int processing_time_ms
+        float confidence_aggregate
+        text report_json
         datetime created_at
     }
 
-    ANALYSIS_SALTS {
+    EXTRACTED_ENTITIES {
         int id PK
-        int analysis_id FK
-        string salt_name
-        string canonical_inn
-        float strength_value
-        string strength_unit
-        string pharmacopeial_standard
-        string therapeutic_category
+        string analysis_id FK
+        string entity_type
+        string raw_text
+        string normalized_candidate
         float confidence
     }
 
-    MONOGRAPHS {
-        int id PK
-        string salt_name UK
-        string cas_number
-        int pubchem_cid
-        text indications
-        text contraindications
-        text dosage_guidelines
-        text side_effects
-        string source_standard
+    PRODUCTS {
+        string id PK
+        string brand_name
+        string normalized_brand_name
+        string dosage_form
+        string manufacturer
+        string country_code
     }
 
-    USER_PROFILES {
-        string user_id PK
-        string email
-        int age
-        string gender
-        boolean is_pregnant
-        boolean is_lactating
-        datetime updated_at
+    INGREDIENTS {
+        string id PK
+        string canonical_name UK
+        string chemical_class
+    }
+
+    FEEDBACK_RECORDS {
+        string id PK
+        string session_id
+        string analysis_id
+        int rating
+        string category
+        string status
+        datetime created_at
+    }
+
+    MONOGRAPH_EMBEDDINGS {
+        string id PK
+        string ingredient_id FK
+        string section
+        string content_hash UK
+        text embedding_json
     }
 ```
+
+Additional supporting tables in `Base.metadata`: `ingredient_aliases`, `product_ingredients`, `clinical_information`, `drug_interactions`, `sources`, `analysis_sources`, `external_reference_cache`, and `model_versions` (14 relational tables total).
 
 ---
 
@@ -306,12 +311,13 @@ erDiagram
   * Auto-deploys via GitHub CI/CD from branch `main`.
   * Public URL: `https://med-lens-drab.vercel.app`.
   * Environment configuration: `NEXT_PUBLIC_API_URL` set to `https://medlens-backend-5iv4.onrender.com/api/v1`.
-* **Backend Tier (Render Containerized Docker):**
-  * Containerized FastAPI application running under Uvicorn ASGI server on port 10000.
+* **Backend Tier (Render Containerized Docker via `render.yaml`):**
+  * Non-root containerized FastAPI application (`backend/Dockerfile`, UID `1001`, default `PORT=8000` or platform-injected `$PORT`) running under Uvicorn ASGI server alongside managed PostgreSQL (`medlens-db`).
   * System dependencies provisioned via Dockerfile (`libgl1`, `libglib2.0-0`, `tesseract-ocr`, `tesseract-ocr-eng`).
-  * Optimized for 512MB RAM container ceiling: lightweight Tesseract-OCR default (~30MB), image downscaling capped at 1600px with float32 arrays, and post-OCR explicit garbage collection.
-  * Public URL: `https://medlens-backend-5iv4.onrender.com`.
+  * Optimized for 512MB RAM container ceiling (`render.yaml`): `OCR_PRIMARY_ENGINE=tesseract`, `OCR_ENABLE_PADDLE=false` (avoids heavy `torch`/`paddleocr` loading), `FEEDBACK_STORAGE_BACKEND=sql`, `RUN_MIGRATIONS_ON_STARTUP=true` (advisory-locked Alembic), `LOG_FORMAT=json`, and `ALLOW_DEFAULT_SESSION_FALLBACK=false`.
+  * Public URL: `https://medlens-backend-5iv4.onrender.com` with `/api/v1/health` liveness and `/api/v1/health/ready` readiness probes.
   * Anchored CORS policy configured from `settings.CORS_ORIGINS` (exact origins plus anchored subdomain patterns such as `https://*.vercel.app` and `https://*.onrender.com`; never bare `*` or `.*`).
+  * Verified continuously by `.github/workflows/ci.yml` (`backend-tests` with `ocr_real`, `postgres-migrations` against `postgres:16`, `frontend-checks`, `e2e-playwright` + Axe WCAG 2.1 AA, and `docker-validation`).
 
 ```
   [ End User Mobile / Browser ]
@@ -332,16 +338,17 @@ erDiagram
 
 1. **Zero Secret Leakage & Client Key Privacy:**
    * No API keys (Google Gemini, Firebase Private Keys, Database Passwords) are committed to Git. All backend secrets are loaded through `pydantic-settings` via runtime environment variables, and client-side BYOK Gemini keys are stored exclusively in browser `sessionStorage` (cleared on logout) rather than persistent `localStorage`.
-2. **Authentication, Session Isolation & Non-Blocking AI Execution:**
-   * Strict Firebase ID token verification via `firebase_admin.auth.verify_id_token` with zero unsigned JWT fallback on verification failure or in `production`. Session ownership boundaries isolate `/api/v1/analyses`, `/api/v1/personalize`, and MongoDB `/api/v1/feedback` across callers, while users can delete private scans via `DELETE /api/v1/analyses/{id}`.
-   * All Gemini streaming, tool-calling, personalization, and RAG endpoints execute asynchronously via `client.aio` or `asyncio.to_thread` offloading so the FastAPI event loop never blocks, and RAG retrieval maintains dual-space (512d offline + lazily cached 768d `text-embedding-004`) vectors with automatic 512d full-corpus fallback.
-3. **Ephemeral Image Storage, Decompression-Bomb Guard & Input Sanitization:**
-   * Uploaded packaging photos are processed in memory buffer streams with immediate lifecycle cleanup post-analysis to prevent medical data accumulation.
+2. **Authentication, Session Isolation, Revocation & Non-Blocking AI Execution:**
+   * Strict Firebase ID token verification via `firebase_admin.auth.verify_id_token(..., check_revoked=True)` and standalone Google X.509 public-cert verification with `TokenRevocationStore` (`POST /api/v1/auth/revoke` + auto-revocation on `DELETE /api/v1/account/data`) and zero unsigned JWT fallback in `production`.
+   * Browser clients initialize per-browser `sess_<uuid>` tokens (`localStorage`, `sessionStorage`, `SameSite=Lax` cookie, and in-memory fallback) with rotation on logout; production sets `ALLOW_DEFAULT_SESSION_FALLBACK=false` and isolates anonymous tokens under `anon:<token>`, while `DELETE /api/v1/analyses/{id}` and `DELETE /api/v1/account/data` enforce strict ownership.
+   * All Gemini streaming, tool-calling, personalization, and RAG endpoints execute asynchronously (`client.aio` / `asyncio.to_thread`), and RAG retrieval combines `BM25Index` + bidirectional `CLINICAL_SYNONYMS` with dual-space (512d offline + lazily cached 768d) cosine similarity.
+3. **Ephemeral Image Storage, Decompression-Bomb Guard & Telemetry Hygiene:**
+   * Uploaded packaging photos are processed in memory buffer streams with immediate lifecycle cleanup post-analysis; optional Sentry telemetry (`SENTRY_DSN`) scrubs `Authorization`, `X-Session-ID`, `X-Gemini-API-Key`, cookies, and API query params via `scrub_sentry_event`.
    * Strict filetype verification checking magic byte headers (`image/jpeg`, `image/png`, `image/webp`) plus a $25\text{ MP}$ (`25,000,000` pixel) pre-decode cap preventing decompression bombs from exhausting Render's 512MB RAM ceiling, and maximum upload payload enforced at $15\text{ MB}$.
 4. **CORS Lockdown, Security Headers, Rate Limiting & Error Hygiene:**
    * `CORSMiddleware` enforces exact `settings.CORS_ORIGINS` entries and anchored subdomain regexes only, wrapping all responses (including 500s).
-   * Audit middleware attaches `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self), microphone=()`, `X-XSS-Protection: 0`, and production `Strict-Transport-Security`, alongside sanitized `ERR_INTERNAL_SERVER_ERROR` 500 responses.
-   * Bounded in-memory `SlidingWindowRateLimiter` protects `/analyses`, `/personalize/*`, and `/feedback` write routes (`429 ERR_RATE_LIMIT_EXCEEDED` with `Retry-After` and `X-RateLimit-*` headers). All network transit enforced over TLS 1.3.
+   * Audit middleware attaches `X-Request-ID`, `X-Process-Time-Ms`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self), microphone=()`, `X-XSS-Protection: 0`, and production `Strict-Transport-Security`, alongside sanitized `ERR_INTERNAL_SERVER_ERROR` 500 responses and coarse `/health/ready` error states.
+   * Bounded in-memory or Redis `SlidingWindowRateLimiter` protects `/analyses`, `/personalize/*`, `/feedback`, and read routes (`429 ERR_RATE_LIMIT_EXCEEDED` with `Retry-After` and `X-RateLimit-*` headers). All network transit enforced over TLS 1.3.
 
 ---
 

@@ -29,8 +29,8 @@
 [![Vercel Production](https://img.shields.io/badge/Vercel-Live_App-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://med-lens-drab.vercel.app)
 [![Render Backend](https://img.shields.io/badge/Render-API_Live-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://medlens-backend-5iv4.onrender.com)
 [![Kalvium Rubric](https://img.shields.io/badge/Kalvium-14%2F14_Mandatory_Concepts-blueviolet?style=for-the-badge)](docs/Kalvium_Viva_Preparation_Guide.md)
-[![Tests Passing](https://img.shields.io/badge/Tests-207%2F207%20Passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](backend/tests/)
-[![Dataset Status](https://img.shields.io/badge/Dataset-21%20Authentic%20Photos%20(100%25%20Verified)-purple?style=for-the-badge)](backend/data/raw/)
+[![Tests Passing](https://img.shields.io/badge/Tests-247%20Backend%20%7C%2022%20Vitest-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)](backend/tests/)
+[![Dataset Status](https://img.shields.io/badge/Dataset-37%20Raw%20%2B%2018%20Eval%20Samples-purple?style=for-the-badge)](backend/data/raw/)
 [![Capstone Progress](https://img.shields.io/badge/Capstone%20Milestones-98.4%25%20Complete%20(62%2F63)-orange?style=for-the-badge)](docs/MedLens_Capstone_Progress_Tracker.xlsx)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](./LICENSE)
 
@@ -63,7 +63,7 @@
   - [Backend Setup & Seeding](#1-backend-setup--seeding-fastapi)
   - [Frontend Setup & Launch](#2-frontend-setup--launch-nextjs-16)
 - [API Reference (REST v1)](#-api-reference-rest-v1)
-- [Testing & Quality Assurance (165 Tests)](#-testing--quality-assurance)
+- [Testing & Quality Assurance (247+ Backend & 22 Frontend Tests)](#️-testing--quality-assurance)
 - [Known Limitations & Clinical Boundaries](#-known-limitations--clinical-boundaries)
 - [Live Demonstration Walkthrough](#-live-demonstration-walkthrough)
 - [Medical Disclaimer & License](#-medical-disclaimer--license)
@@ -100,7 +100,7 @@ MedLens operates on five uncompromising engineering principles:
 ```mermaid
 flowchart TD
     subgraph Intake ["1. Multimodal Intake (Dual Modality)"]
-        A1["📷 Authentic Packaging Photo<br/>(Blister Strip / Bottle / Carton)"] --> B["OpenCV Preprocessor"]
+        A1["📷 Packaging Photo + Client Optimizer<br/>(imageOptimizer.ts <=1600px / LiveCamera)"] --> B["OpenCV Preprocessor<br/>(25MP Pixel Cap + 15MB Guard)"]
         B --> B1{"Laplacian Variance<br/>σ² ≥ 100?"}
         B1 -- "No (Blurry)" --> B2["❌ Immediate Intake Rejection<br/>(Actionable Camera Guidance Prompt)"]
         B1 -- "Yes (Clear)" --> B3["Deskew & CLAHE Contrast Normalization"]
@@ -109,32 +109,32 @@ flowchart TD
     end
 
     subgraph Vision ["2. Spatial OCR & Token Extraction"]
-        B3 --> C["Spatial OCR Dispatcher<br/>(Zero-Silent-Mock Enforcement)"]
-        C --> C1["Primary: Baidu PaddleOCR 3.x<br/>(DBNet Detection + SVTR Recognition)"]
-        C --> C2["Fallback: Tesseract-OCR<br/>(Local System Binary Adapter)"]
-        C1 --> D["Spatial Token Extractor<br/>(Rule Baseline + Pharmacopeial Regex)"]
+        B3 --> C["Spatial OCR Dispatcher<br/>(Async SSE ?async_mode=true + Zero-Mock)"]
+        C --> C1["Default (512MB Prod): Tesseract-OCR<br/>(OCR_PRIMARY_ENGINE=tesseract)"]
+        C --> C2["Optional: Baidu PaddleOCR 3.x<br/>(Gated via OCR_ENABLE_PADDLE)"]
+        C1 --> D["Spatial Token Extractor<br/>(Rule Baseline + EXP / B.No. / Schedule H/H1)"]
         C2 --> D
-        D --> D1["Extracted Spans:<br/>BRAND, INGREDIENT, STRENGTH, BASIS, ROUTE"]
+        D --> D1["Extracted Spans:<br/>BRAND, INGREDIENT, STRENGTH, BATCH, EXP, SCHEDULE"]
     end
 
     subgraph Normalization ["3. INN Normalization & Knowledge Grounding"]
         D1 --> E["INN Normalization Engine<br/>(RapidFuzz Candidate Index + Salt Graph)"]
-        E --> F[("Relational Clinical Knowledge Base<br/>PostgreSQL 16 / SQLite via aiosqlite")]
-        F <--> G["Section-Level Deep Authorities<br/>• PubChem Compound CIDs<br/>• DailyMed FDA Structured Labels<br/>• WHO Essential Medicines 23rd List<br/>• Indian Pharmacopoeia / CDSCO"]
+        E --> F[("Relational Clinical KB & Telemetry<br/>PostgreSQL 16 / SQLite (14 SQL Tables) + Alembic 001-003")]
+        F <--> G["Hybrid BM25 + Synonym RAG & Authorities<br/>• PubChem • DailyMed FDA • WHO EML • IPC/CDSCO"]
     end
 
-    subgraph Verification ["4. Multidimensional Confidence & Scoring"]
+    subgraph Verification ["4. Multidimensional Confidence & Re-Verification"]
         F --> H["Multidimensional Confidence Engine"]
-        H --> H1["Discrete Dimension Scores:<br/>• Optical Quality (0.0 - 1.0)<br/>• Extraction Quality (0.0 - 1.0)<br/>• Identity Confidence (0.0 - 1.0)<br/>• Evidence Coverage (0.0 - 1.0)"]
-        H1 --> H2{"Confidence Thresholds"}
+        H --> H1["Discrete Dimension Scores:<br/>• Optical Quality • Extraction Quality<br/>• Identity Confidence • Evidence Coverage"]
+        H1 --> H2{"Confidence & Inline Edit"}
         H2 --> I1["🟢 VERIFIED"]
-        H2 --> I2["🟡 PARTIALLY_VERIFIED"]
-        H2 --> I3["🟠 NEEDS_CONFIRMATION"]
+        H2 --> I2["🟡 PARTIALLY_VERIFIED<br/>(PATCH /analyses/{id}/confirm)"]
+        H2 --> I3["🟠 NEEDS_CONFIRMATION<br/>(Inline Salt Chip Editor)"]
         H2 --> I4["🔴 UNABLE_TO_VERIFY"]
     end
 
-    subgraph Client ["5. Verification UI & Comparison Matrix"]
-        I1 & I2 & I3 & I4 --> J["📱 MedLens Web Application (Next.js 16 + React 19)<br/>• Monospace Chemical Strength Cards<br/>• Duplicate Therapy Alert Banners<br/>• Direct Clickable Monograph Citations<br/>• Client-Side Audit PDF Export"]
+    subgraph Client ["5. Verification UI & Daily Regimen Safety"]
+        I1 & I2 & I3 & I4 --> J["📱 MedLens Web Client (Next.js 16 + React 19 + PWA)<br/>• Strip Badges (EXP / B.No. / Schedule H/H1)<br/>• 1-Click Daily Medications & Duplicate Alerts<br/>• Per-Browser sess_<uuid> Isolation & Printable Report"]
     end
 ```
 
@@ -179,8 +179,7 @@ MedLens features an authentic, physically procured dataset of genuine retail pha
 
 </div>
 
-- **Total Physical Photographs:** 21 high-resolution images located in [`backend/data/raw/`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/data/raw/)
-- **Total Annotated Entities:** 119 ground-truth bounding boxes conforming to [`PackagingAnnotationDoc`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/schemas/dataset.py) in [`backend/data/annotations/`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/data/annotations/)
+- **Raw Packaging Archive:** 37 curated packaging asset files in [`backend/data/raw/`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/data/raw/) alongside **18 annotated real-photo evaluation samples** in [`backend/data/eval/samples_ground_truth.json`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/data/eval/samples_ground_truth.json) (paired with `frontend/public/samples/`) and 21 validated [`PackagingAnnotationDoc`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/schemas/dataset.py) annotations in [`backend/data/annotations/`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/data/annotations/) (119 ground-truth bounding boxes).
 - **Entity Label Distribution:** `SALT_FORM` (28), `INGREDIENT` (20), `STRENGTH` (20), `BRAND` (16), `DOSAGE_FORM` (13), `STRENGTH_BASIS` (12), `COMPOSITION_HEADER` (6), `RELEASE_TYPE` (2), `ROUTE` (1), `PRODUCT_NAME` (1).
 - **Human Verification Rate:** **100.0%** verified with cryptographic SHA-256 duplicate image rejection.
 - **Leakage-Free Splits:** Partitioned strictly by product family: **Train (15 images, 8 families)**, **Val (3 images, 2 families)**, **Test (3 images, 1 family)** in [`backend/data/splits/`](file:///c:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/data/splits/). Zero family leakage verified.
@@ -272,14 +271,15 @@ When comparing two medications (e.g. *Dolo 650* vs. *Combiflam*), MedLens execut
 
 ### Backend Orchestration & ML Layer
 - **Framework:** [FastAPI](https://fastapi.tiangolo.com/) (Async ASGI)
-- **Runtime:** Python 3.11+
+- **Runtime:** Python 3.11+ (CI tested on Python 3.13; Docker `python:3.11-slim` non-root `medlens` UID `1001`)
 - **Application Server:** [Uvicorn](https://www.uvicorn.org/) with high-concurrency event loop
-- **Data Validation & Settings:** [Pydantic v2](https://docs.pydantic.dev/) + `pydantic-settings`
-- **Computer Vision Preprocessor:** OpenCV (`cv2`) & NumPy
-- **Deep-Learning OCR:** Baidu PaddleOCR 3.x (DBNet text detection + SVTR/CRNN text recognition)
-- **OCR Engine Fallback:** Google Tesseract-OCR local binary wrapper
-- **Relational ORM:** SQLAlchemy 2.0 (Async Engine) + Alembic migrations
-- **Automated Testing:** Pytest 8.x + `httpx` AsyncClient + `pytest-asyncio`
+- **Data Validation & Settings:** [Pydantic v2](https://docs.pydantic.dev/) + `pydantic-settings` (`OCR_ENABLE_PADDLE`, `ALLOW_DEFAULT_SESSION_FALLBACK`, `FEEDBACK_STORAGE_BACKEND`, `SENTRY_DSN`)
+- **Computer Vision Preprocessor:** OpenCV (`cv2`) & NumPy (25MP decompression-bomb cap, Laplacian blur gate)
+- **Production Default OCR:** Google Tesseract-OCR (`OCR_PRIMARY_ENGINE=tesseract`, `OCR_ENABLE_PADDLE=false` on 512MB Render)
+- **Optional Deep-Learning OCR:** Baidu PaddleOCR 3.x (DBNet + SVTR, lazily gated by `OCR_ENABLE_PADDLE`)
+- **Hybrid Offline RAG:** `ClinicalVectorStore` (512d hash + 768d Gemini `text-embedding-004` + Okapi `BM25Index` + bidirectional `CLINICAL_SYNONYMS`)
+- **Persistence & Rate Limiting:** SQLAlchemy 2.0 Async + Alembic (`001`–`003` with PostgreSQL `pg_advisory_lock`), SQL/MongoDB feedback (`FEEDBACK_STORAGE_BACKEND`), optional Redis rate limiter & UID token revocation store, optional PII-scrubbed Sentry SDK (`sentry-sdk[fastapi]`)
+- **Automated Testing:** Pytest (`33` backend test modules, `ocr_real` & `postgres` markers) + Vitest (`7` files) + Playwright & `@axe-core/playwright` (`4` E2E specs)
 
 ---
 
@@ -287,52 +287,70 @@ When comparing two medications (e.g. *Dolo 650* vs. *Combiflam*), MedLens execut
 
 ```
 MedLens/
+├── .github/workflows/ci.yml              # Multi-job CI (pytest, ocr_real, postgres:16, Vitest, Playwright+Axe, Docker)
+├── render.yaml                           # Render Blueprint (PostgreSQL + production FastAPI Docker config)
 ├── backend/                              # FastAPI Python Backend
 │   ├── app/
 │   │   ├── api/v1/                       # Versioned REST API endpoints
 │   │   │   ├── endpoints/
-│   │   │   │   ├── health.py             # Health probe & system diagnostics
-│   │   │   │   ├── analyses.py           # Image upload, queue & analysis report
+│   │   │   │   ├── health.py             # /health liveness & /health/ready readiness probes
+│   │   │   │   ├── auth.py               # POST /auth/revoke Firebase JWT revocation
+│   │   │   │   ├── account.py            # DELETE /account/data privacy & session purge
+│   │   │   │   ├── analyses.py           # Sync/async scan, SSE /stream, /status, PATCH /confirm, DELETE
 │   │   │   │   ├── products.py           # Catalog search & composition detail
-│   │   │   │   └── comparisons.py        # Deterministic dual-product comparison
-│   │   │   └── api.py                   # API router aggregation
-│   │   ├── core/                         # Settings, domain errors, logging
-│   │   ├── database/                     # Async session & idempotent clinical seeder
-│   │   ├── models/                       # SQLAlchemy 2.0 ORM entities (11 models)
+│   │   │   │   ├── comparisons.py        # Deterministic dual-product comparison
+│   │   │   │   ├── interactions.py       # Multi-drug interaction check
+│   │   │   │   ├── personalization.py    # Structured AI, SSE chat, agent tool-calling & RAG
+│   │   │   │   └── feedback.py           # SQL/MongoDB feedback CRUD (FEEDBACK_STORAGE_BACKEND)
+│   │   │   └── api.py                    # API router aggregation
+│   │   ├── core/                         # Settings, auth/revocation, errors, rate limit, logging/Sentry
+│   │   ├── database/                     # Async SQLAlchemy session, SQL/Mongo feedback, idempotent seeder
+│   │   ├── models/                       # SQLAlchemy 2.0 ORM entities (14 relational tables)
 │   │   ├── repositories/                 # Product, Ingredient, Interaction & Audit repositories
-│   │   ├── schemas/                      # Pydantic v2 data contracts
+│   │   ├── schemas/                      # Pydantic v2 data contracts (+ strip metadata & confirm schemas)
 │   │   ├── services/                     # Business logic services
-│   │   │   ├── ocr/                      # PaddleOCR & Tesseract spatial adapters
-│   │   │   ├── preprocessor.py           # OpenCV blur check & contrast normalization
+│   │   │   ├── ocr/                      # Tesseract (prod default) & optional PaddleOCR adapters
+│   │   │   ├── preprocessor.py           # OpenCV 25MP cap, blur check & contrast normalization
 │   │   │   ├── normalization/            # INN salt normalization & alias graphs
-│   │   │   ├── extraction/               # Pharmacopeial regex & token extractors
+│   │   │   ├── extraction/               # Rule baseline (+ EXP / B.No. / Schedule H/H1 extraction)
 │   │   │   ├── comparison/               # Deterministic comparison engine
+│   │   │   ├── rag/                      # ClinicalVectorStore (512d/768d) + BM25Index + CLINICAL_SYNONYMS
+│   │   │   ├── clinical_agent_service.py # Autonomous database tool-calling agent
+│   │   │   ├── analysis_service.py       # End-to-end pipeline + reverify_analysis()
 │   │   │   └── confidence.py             # Multidimensional scoring engine
-│   │   └── main.py                       # FastAPI application entry point & CORS
-│   ├── data/                             # Authentic Indian packaging ground truth
-│   │   ├── raw/                          # 21 physical retail packaging photographs
+│   │   └── main.py                       # FastAPI app, security headers, CORS, optional Sentry
+│   ├── migrations/                       # Alembic migrations (001, 002, 003) + pg_advisory_lock
+│   ├── data/                             # Authentic Indian packaging ground truth & eval manifest
+│   │   ├── raw/                          # 37 packaging archive files
 │   │   ├── annotations/                  # 21 validated JSON ground truth annotations
+│   │   ├── eval/samples_ground_truth.json# 18 evaluation ground-truth sample entries
 │   │   ├── splits/                       # Zero-leakage train, val, and test splits
 │   │   └── reports/                      # Automated quality & distribution reports
-│   ├── tools/                            # Dataset engineering CLI utilities
-│   │   ├── validate_dataset.py           # Schema, bounding box & hash validator
-│   │   ├── split_dataset.py              # Zero-leakage partition generator
-│   │   ├── generate_dataset_report.py    # Automated report & statistics generator
-│   │   └── benchmark_ocr.py              # Zero-mock CER/WER OCR evaluation CLI
-│   ├── tests/                            # 165 automated unit, integration & E2E tests
-│   ├── requirements.txt                  # Pinned Python dependencies
-│   └── pyproject.toml                    # Pytest configuration
-├── frontend/                             # Next.js 16 Web Client
+│   ├── tools/                            # Dataset & OCR benchmark CLI utilities (CER + token recall gates)
+│   ├── tests/                            # 33 pytest modules (247 hermetic + 4 ocr_real + postgres gate)
+│   ├── Dockerfile                        # Non-root (UID 1001) production container with Tesseract
+│   ├── alembic.ini                       # Alembic configuration
+│   ├── requirements.txt                  # Pinned runtime Python dependencies (+ optional sentry-sdk)
+│   ├── requirements-dev.txt              # Test/dev Python dependencies (pytest, pytest-asyncio, httpx)
+│   └── pyproject.toml                    # Pytest markers (ocr_real, postgres, slow) & config
+├── frontend/                             # Next.js 16 Web Client & PWA
 │   ├── app/                              # Next.js App Router pages
 │   │   ├── dashboard/                    # Core application screens
-│   │   │   ├── scan/page.tsx             # Packaging dropzone & WebRTC camera
-│   │   │   ├── results/[id]/page.tsx     # Structured verification report card
+│   │   │   ├── scan/page.tsx             # Packaging dropzone, camera, async SSE job progress
+│   │   │   ├── results/[id]/page.tsx     # Report, SaltConfirmationBar, badges, 1-click daily meds
 │   │   │   ├── compare/page.tsx          # Medicine comparison & duplicate alerts
-│   │   │   └── history/page.tsx          # Auditable scan history
+│   │   │   ├── profile/page.tsx          # Health profile, BYOK sessionStorage key, account purge
+│   │   │   └── history/page.tsx          # Auditable scan history + 1-click daily med toggle
+│   │   ├── globals.css                   # Clinical design system + WCAG AA high-contrast tokens
 │   │   ├── layout.tsx                    # Root HTML layout & fonts
-│   │   └── page.tsx                      # Modern landing page
-│   ├── components/                       # Modular UI components
-│   ├── package.json                      # Frontend dependencies
+│   │   └── page.tsx                      # Landing page
+│   ├── components/                       # Modular UI components (LiveCamera, UploadZone, SaltConfirmationBar, etc.)
+│   ├── lib/                              # API client (sess_<uuid>, timeouts), imageOptimizer, medications
+│   ├── public/                           # PWA sw.js, sw-version.js & 19 sample assets
+│   ├── __tests__/                        # Vitest suites (7 files, 22 tests)
+│   ├── e2e/                              # Playwright E2E + Axe WCAG 2.1 AA specs (4 files, 6 tests)
+│   ├── Dockerfile                        # Non-root Node 20 Alpine production container
+│   ├── package.json                      # Frontend dependencies & test scripts
 │   └── tsconfig.json                     # Strict TypeScript configuration
 ├── docs/                                 # Engineering specifications & audit reports
 │   ├── capstone_demo_script.md           # Live evaluator demonstration script
@@ -383,9 +401,9 @@ MedLens/
 
 5. Run the automated test suite:
    ```bash
-   python -m pytest tests/
+   python -m pytest tests/ -m "not ocr_real and not postgres" -q --tb=short
    ```
-   *(Expected output: 207/207 tests passing across 28 test suites in ~33s)*
+   *(Expected output: 247 passed, 5 deselected in ~80s; add `-m ocr_real` when Tesseract/PaddleOCR is installed, or `-m postgres` against PostgreSQL)*
 
 6. Launch the FastAPI development server:
    ```bash
@@ -439,10 +457,17 @@ All endpoints are strictly typed with Pydantic v2 schemas and prefixed under `/a
 
 | Method | Endpoint | Description | Request Body | Success Status |
 | :--- | :--- | :--- | :--- | :---: |
-| `GET` | `/api/v1/health` | System health probe, OCR dispatcher status, and database connectivity. | None | `200 OK` |
-| `POST` | `/api/v1/analyses` | Uploads packaging image for blur check, Tesseract OCR extraction, and clinical grounding. | `multipart/form-data` (`file`) | `202 Accepted` |
+| `GET` | `/api/v1/health` | Fast service health probe & database connectivity (`SELECT 1`). | None | `200 OK` |
+| `GET` | `/api/v1/health/ready` | Deep readiness probe (DB seeding, OCR engines, RAG vector store, optional Redis). | None | `200 OK` / `503` |
+| `POST` | `/api/v1/auth/revoke` | Revokes active Firebase ID tokens for the verified caller UID (`status: "revoked"`). | `Authorization: Bearer <jwt>` | `200 OK` |
+| `DELETE` | `/api/v1/account/data` | Deletes all caller-owned analyses & feedback and revokes verified Firebase JWTs. | `X-Session-ID` or `Bearer` | `200 OK` |
+| `POST` | `/api/v1/analyses` | Uploads packaging image (`?async_mode=true` returns background job status immediately). | `multipart/form-data` (`file`) | `200 OK` / `202 Accepted` |
 | `POST` | `/api/v1/analyses/text` | Fallback text search for damaged/cut blister packs; resolves multi-salt compositions. | JSON (`{"query": "Zerodol-SP"}`) | `201 Created` |
-| `GET` | `/api/v1/analyses/{id}` | Retrieves full verification report, confidence breakdown, and section-level evidence citations. | None | `200 OK` |
+| `GET` | `/api/v1/analyses` | Lists caller-owned scan history summaries (`X-Session-ID` / Firebase UID scoped). | Query `limit` | `200 OK` |
+| `GET` | `/api/v1/analyses/{id}` | Retrieves full report, confidence breakdown, strip metadata (`batch_number`, `expiry_date`, `regulatory_schedule`, `is_expired`), and citations. | None | `200 OK` |
+| `GET` | `/api/v1/analyses/{id}/status` | Polls async scan job stage, progress percentage, and error details. | None | `200 OK` |
+| `GET` | `/api/v1/analyses/{id}/stream` | Streams live async scan pipeline stage updates via Server-Sent Events (`text/event-stream`). | None | `200 OK (SSE)` |
+| `PATCH` | `/api/v1/analyses/{id}/confirm` | Re-grounds inline edited salt names/strengths without re-uploading (`AnalysisConfirmRequest`). | JSON (`AnalysisConfirmRequest`) | `200 OK` |
 | `DELETE` | `/api/v1/analyses/{id}` | Deletes a caller-owned scan analysis and its cascaded child records (session-scoped). | None | `204 No Content` |
 | `GET` | `/api/v1/products/search?q=...` | Searches normalized products catalog by brand or canonical active ingredient (SQL JOIN). | Query Param `q` | `200 OK` |
 | `GET` | `/api/v1/products/{id}` | Retrieves detailed product monograph, formulation composition, and dosage route. | None | `200 OK` |
@@ -451,12 +476,12 @@ All endpoints are strictly typed with Pydantic v2 schemas and prefixed under `/a
 | `POST` | `/api/v1/personalize/verify-key`| Live validation of user-supplied Gemini API key against candidate models. | JSON (`gemini_api_key`) | `200 OK` |
 | `POST` | `/api/v1/personalize/chat/stream`| **Week 2 Milestone: Streaming responses**. Word-by-word AI consultation via Server-Sent Events (SSE). | JSON (`ChatStreamRequest`) | `200 OK (text/event-stream)` |
 | `POST` | `/api/v1/personalize/agent/query`| **Week 3 Milestone: Function Calling / Tool Use**. Autonomous clinical AI agent calling database tools. | JSON (`AgentQueryRequest`) | `200 OK` |
-| `POST` | `/api/v1/personalize/rag/query`  | **Week 4 Milestone: RAG Vector Retrieval**. In-memory cosine vector store (<2MB RAM) over chunked regulatory monographs with citation grounding. | JSON (`RAGQueryRequest`) | `200 OK` |
-| `POST` | `/api/v1/feedback` | **MongoDB NoSQL**: Creates user scan feedback / telemetry document (**C**RUD). | JSON (`FeedbackCreate`) | `201 Created` |
-| `GET` | `/api/v1/feedback` | **MongoDB NoSQL**: Queries feedback documents with filtering/pagination (C**R**UD). | Query Params (`category`, `skip`, `limit`) | `200 OK` |
-| `GET` | `/api/v1/feedback/{id}` | **MongoDB NoSQL**: Retrieves single feedback document by ID (C**R**UD). | None | `200 OK` |
-| `PUT` | `/api/v1/feedback/{id}` | **MongoDB NoSQL**: Updates fields of feedback document (CR**U**D). | JSON (`FeedbackUpdate`) | `200 OK` |
-| `DELETE` | `/api/v1/feedback/{id}` | **MongoDB NoSQL**: Deletes feedback document from collection (CRU**D**). | None | `204 No Content` |
+| `POST` | `/api/v1/personalize/rag/query`  | **Week 4 Milestone: RAG Vector Retrieval**. Hybrid BM25 + Cosine RAG (`512d`/`768d`) + clinical synonym expansion over monographs. | JSON (`RAGQueryRequest`) | `200 OK` |
+| `POST` | `/api/v1/feedback` | **SQL / MongoDB Feedback (`FEEDBACK_STORAGE_BACKEND`)**: Creates user scan feedback document (**C**RUD). | JSON (`FeedbackCreate`) | `201 Created` |
+| `GET` | `/api/v1/feedback` | Queries caller-owned feedback records with filtering/pagination (C**R**UD). | Query Params (`category`, `skip`, `limit`) | `200 OK` |
+| `GET` | `/api/v1/feedback/{id}` | Retrieves single caller-owned feedback document by ID (C**R**UD). | None | `200 OK` |
+| `PUT` | `/api/v1/feedback/{id}` | Updates fields of caller-owned feedback document (CR**U**D). | JSON (`FeedbackUpdate`) | `200 OK` |
+| `DELETE` | `/api/v1/feedback/{id}` | Deletes caller-owned feedback document (CRU**D**). | None | `204 No Content` |
 
 ---
 
@@ -494,47 +519,16 @@ MedLens fulfills 100% of the **Kalvium Project Assessor** mandatory concepts:
 
 ## 🛡️ Testing & Quality Assurance
 
-MedLens enforces continuous automated testing with **207 tests passing across 28 test suites** (including OCR, INN normalization, multi-salt traversal, dual-persistence, access control, CORS/security headers, sliding-window rate limiting, streaming SSE, autonomous tool calling, and RAG vector retrieval):
+MedLens enforces multi-layer automated testing across **33 backend test modules** (`backend/tests/`), **7 frontend Vitest suites** (`frontend/__tests__/`), **4 Playwright E2E + Axe WCAG 2.1 AA specs** (`frontend/e2e/`), and CI validation gates (`.github/workflows/ci.yml`):
 
-```
-============================= test session starts =============================
-platform win32 -- Python 3.13.9, pytest-8.4.2, pluggy-1.5.0
-rootdir: C:\Users\udeep\OneDrive\Desktop\kalvium\projectFiles\MedLens\backend
-configfile: pyproject.toml
-plugins: asyncio-1.4.0, anyio-4.10.0
-collected 207 items
-
-backend\tests\test_analysis_pipeline.py ......                            [  3%]
-backend\tests\test_auth_access_control.py ..............                  [ 10%]
-backend\tests\test_comparison_engine.py ..........                       [ 15%]
-backend\tests\test_confidence.py .....                                   [ 17%]
-backend\tests\test_database.py ........                                  [ 21%]
-backend\tests\test_dataset_pipeline.py .......                           [ 25%]
-backend\tests\test_e2e_journey.py ......                                 [ 28%]
-backend\tests\test_errors.py ....                                        [ 30%]
-backend\tests\test_extraction_baseline.py .................              [ 38%]
-backend\tests\test_health.py ..                                          [ 39%]
-backend\tests\test_indian_medicines_audit.py .....                       [ 41%]
-backend\tests\test_mongodb_crud.py ....                                   [ 43%]
-backend\tests\test_normalization.py .......                              [ 46%]
-backend\tests\test_ocr_benchmark.py .........                            [ 51%]
-backend\tests\test_ocr_dispatcher.py ..........                          [ 56%]
-backend\tests\test_ocr_integration.py ..........                         [ 61%]
-backend\tests\test_personalization.py ...                                [ 62%]
-backend\tests\test_pilot_dataset_workflow.py .....                       [ 65%]
-backend\tests\test_preprocessor.py .............                         [ 71%]
-backend\tests\test_products_api.py .........                             [ 75%]
-backend\tests\test_rag_pipeline.py .....                                  [ 78%]
-backend\tests\test_rate_limit.py ......                                  [ 81%]
-backend\tests\test_reference_adapters.py .............                   [ 87%]
-backend\tests\test_rule_extractor.py ..............                      [ 94%]
-backend\tests\test_schemas.py ...                                        [ 95%]
-backend\tests\test_security_headers.py ....                              [ 97%]
-backend\tests\test_streaming_ai.py ...                                   [ 98%]
-backend\tests\test_tool_calling.py .....                                 [100%]
-
-============================= 207 passed in 32.52s ============================
-```
+| Gate / Layer | Command | Latest Verified Scope & Result |
+| :--- | :--- | :--- |
+| **Backend Hermetic Suite** | `cd backend && python -u -m pytest tests/ -m "not ocr_real and not postgres" -q --tb=short` | **`247 passed, 5 deselected`** in `80.62s` (auth/revocation, async SSE jobs, `PATCH /confirm`, hybrid BM25+synonym RAG, rule extractor EXP/Batch/Schedule-H, rate limits, security headers, Sentry PII scrubbing) |
+| **Backend Real OCR Gate** | `cd backend && python -u -m pytest tests/test_ocr_real_eval.py -m ocr_real -v` | **4 real-photo / abstention tests** (runs with Tesseract / PaddleOCR in CI `backend-tests`) |
+| **PostgreSQL Migration Gate** | `cd backend && alembic upgrade head && python -m pytest tests/test_migrations_postgres.py -m postgres -v` | Validates `001`–`003` upgrades + `command.check` zero-drift + seeded CRUD on `postgres:16` in CI (skips cleanly on SQLite) |
+| **Frontend Unit & Component** | `cd frontend && npm test` | **`7 files passed, 22 tests passed`** (session isolation, timeout/offline handling, canvas resize, `LiveCamera`, `SaltConfirmationBar`, `ProductOverview`, `HistoryPage`) |
+| **Frontend Lint & Build** | `cd frontend && npm run lint && npm run build` | ESLint **`0` errors**; Next.js 16 Turbopack **`16/16` routes** built + PWA SW stamped |
+| **Playwright E2E + Axe** | `cd frontend && npx playwright test --list` / CI `npm run test:e2e` | **`6 tests in 4 files`** discovered (`auth-privacy`, `scan-abort`, `results-compare-history`, `a11y-visual`); live Chromium execution runs in CI with `playwright install --with-deps chromium` |
 
 ---
 

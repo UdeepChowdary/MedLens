@@ -32,58 +32,64 @@ The **MedLens Low-Level Design (LLD)** provides a granular, class-by-class, and 
 classDiagram
     class ImagePreprocessor {
         +float blur_threshold
-        +int min_dimension
-        +validate_resolution(image: np.ndarray) bool
+        +int max_pixels
+        +validate_and_decode(image_bytes: bytes) ImageDiagnostics
         +compute_blur_variance(image: np.ndarray) float
-        +deskew_perspective(image: np.ndarray) np.ndarray
-        +adaptive_binarize(image: np.ndarray) np.ndarray
-        +process(image_bytes: bytes) PreprocessResult
+        +preprocess(image_bytes: bytes) PreprocessResult
     }
 
-    class BaseOCRDispatcher {
+    class OCRDispatcher {
+        -dict _engines
+        -list _preference_order
+        +extract_text(image: np.ndarray) OCRResult
+        +prewarm() List~string~
+        +get_available_engines() List~string~
+    }
+
+    class BaseOCREngine {
         <<abstract>>
-        +extract_text(image_array: np.ndarray) OCRResult
-    }
-
-    class PaddleOCREngine {
-        -PaddleOCR _ocr
-        +extract_text(image_array: np.ndarray) OCRResult
+        +extract(image: np.ndarray) OCRResult
     }
 
     class TesseractOCREngine {
-        -string tesseract_cmd
-        +extract_text(image_array: np.ndarray) OCRResult
+        +is_available() bool
+        +extract(image: np.ndarray) OCRResult
     }
 
-    class SaltExtractionEngine {
-        -dict salt_regex_patterns
-        -dict excipient_lexicon
-        +extract_entities(raw_lines: List~string~) ExtractionResult
-        +normalize_to_inn(raw_salt_name: string) INNMappingResult
-        +separate_excipients(tokens: List~string~) Tuple~List, List~
+    class PaddleOCREngine {
+        -PaddleOCR _ocr_instance
+        +is_available() bool
+        +extract(image: np.ndarray) OCRResult
     }
 
-    class MonographService {
-        -AsyncSession db_session
-        -httpx.AsyncClient http_client
-        +get_local_monograph(canonical_inn: string) Monograph
-        +fetch_openfda_label(substance_name: string) dict
-        +fetch_pubchem_cid(compound_name: string) int
-        +ground_and_verify(salts: List~ActiveSalt~) GroundedMonographReport
+    class RuleBasedExtractor {
+        +extract(raw_text: str) RuleExtractionResult
+    }
+
+    class AnalysisPipelineService {
+        -AsyncSession session
+        +process_image(image_bytes: bytes) AnalysisResponse
+        +process_text(query: str) AnalysisResponse
+        +reverify_analysis(record: Analysis, payload: AnalysisConfirmRequest) AnalysisResponse
     }
 
     class PersonalizationService {
-        -GeminiClient gemini_client
-        +evaluate_safety(profile: UserProfile, salts: List~ActiveSalt~) SafetyConsultation
-        +check_drug_interactions(new_salt: string, current_drugs: List~string~) List~InteractionAlert~
+        +evaluate_safety(req: PersonalizeRequest) PersonalizeResponse
+        +stream_chat_response(req: ChatStreamRequest) AsyncGenerator
     }
 
-    BaseOCRDispatcher <|-- PaddleOCREngine
-    BaseOCRDispatcher <|-- TesseractOCREngine
-    ImagePreprocessor ..> BaseOCRDispatcher : feeds
-    BaseOCRDispatcher ..> SaltExtractionEngine : tokens
-    SaltExtractionEngine ..> MonographService : canonical salts
-    MonographService ..> PersonalizationService : grounded context
+    class ClinicalRAGService {
+        +aquery_rag(req: RAGQueryRequest, db_session: AsyncSession) RAGQueryResponse
+    }
+
+    BaseOCREngine <|-- TesseractOCREngine
+    BaseOCREngine <|-- PaddleOCREngine
+    OCRDispatcher o-- BaseOCREngine : dispatches
+    ImagePreprocessor ..> OCRDispatcher : feeds
+    OCRDispatcher ..> RuleBasedExtractor : raw text
+    RuleBasedExtractor ..> AnalysisPipelineService : salts + EXP/Batch/Schedule
+    AnalysisPipelineService ..> PersonalizationService : grounded salts
+    ClinicalRAGService ..> PersonalizationService : hybrid BM25+cosine context
 ```
 
 ---
@@ -121,140 +127,143 @@ Where:
 
 ## 4. Complete Database DDL & Schema Data Dictionary
 
+Managed via SQLAlchemy 2.0 Async ORM (`app/models/`) and Alembic migrations (`001_initial_relational_schema.py`, `002_sync_schema_with_models.py`, `003_scale_telemetry_embeddings.py`, protected by PostgreSQL `pg_advisory_lock(87439201)`):
+
 ```sql
--- Analyses Table: Master record for every packaging scan
+-- Master Analyses Table (UUID primary key, session/UID scoped)
 CREATE TABLE analyses (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id VARCHAR(128) NULL,
-    image_path VARCHAR(512) NOT NULL,
-    image_hash VARCHAR(64) NOT NULL,
-    detected_brand_name VARCHAR(255) NULL,
+    id VARCHAR(36) PRIMARY KEY,
+    session_id VARCHAR(128) NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'unable_to_verify',
+    image_sha256 VARCHAR(64) NOT NULL,
+    processing_time_ms INTEGER NOT NULL DEFAULT 0,
+    confidence_aggregate FLOAT NOT NULL DEFAULT 0.0,
+    model_version VARCHAR(64) NULL,
+    report_json TEXT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX ix_analyses_session_id ON analyses(session_id);
+CREATE INDEX ix_analyses_image_sha256 ON analyses(image_sha256);
+
+-- Extracted OCR/Rule Entities Table
+CREATE TABLE extracted_entities (
+    id SERIAL PRIMARY KEY,
+    analysis_id VARCHAR(36) NOT NULL REFERENCES analyses(id) ON DELETE CASCADE,
+    entity_type VARCHAR(32) NOT NULL,
+    raw_text VARCHAR(255) NOT NULL,
+    normalized_candidate VARCHAR(255) NULL,
+    confidence FLOAT NOT NULL DEFAULT 0.0
+);
+
+-- Canonical Products & Active Ingredients (14 ORM tables total)
+CREATE TABLE ingredients (
+    id VARCHAR(36) PRIMARY KEY,
+    canonical_name VARCHAR(255) NOT NULL UNIQUE,
+    chemical_class VARCHAR(255) NULL
+);
+
+CREATE TABLE products (
+    id VARCHAR(36) PRIMARY KEY,
+    brand_name VARCHAR(255) NOT NULL,
+    normalized_brand_name VARCHAR(255) NOT NULL,
+    dosage_form VARCHAR(128) NOT NULL,
     manufacturer VARCHAR(255) NULL,
-    confidence_score FLOAT NOT NULL DEFAULT 0.0,
-    status VARCHAR(32) NOT NULL DEFAULT 'completed',
-    raw_ocr_text TEXT NULL,
-    clinical_summary TEXT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    country_code VARCHAR(8) NOT NULL DEFAULT 'IN'
 );
 
-CREATE INDEX idx_analyses_user_id ON analyses(user_id);
-CREATE INDEX idx_analyses_image_hash ON analyses(image_hash);
-
--- Analysis Salts Table: Extracted Active Pharmaceutical Ingredients (APIs)
-CREATE TABLE analysis_salts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    analysis_id INTEGER NOT NULL,
-    salt_name VARCHAR(255) NOT NULL,
-    canonical_inn VARCHAR(255) NOT NULL,
-    strength_value FLOAT NOT NULL,
-    strength_unit VARCHAR(32) NOT NULL,
-    pharmacopeial_standard VARCHAR(16) DEFAULT 'IP',
-    therapeutic_category VARCHAR(128) NULL,
-    confidence FLOAT NOT NULL DEFAULT 1.0,
-    FOREIGN KEY (analysis_id) REFERENCES analyses(id) ON DELETE CASCADE
+-- SQL Feedback Fallback (FEEDBACK_STORAGE_BACKEND=sql|auto)
+CREATE TABLE feedback_records (
+    id VARCHAR(36) PRIMARY KEY,
+    session_id VARCHAR(128) NOT NULL,
+    analysis_id VARCHAR(64) NOT NULL,
+    medicine_name VARCHAR(255) NOT NULL,
+    rating INTEGER NOT NULL,
+    comment TEXT NOT NULL,
+    category VARCHAR(64) NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL
 );
 
-CREATE INDEX idx_salts_analysis_id ON analysis_salts(analysis_id);
-CREATE INDEX idx_salts_canonical_inn ON analysis_salts(canonical_inn);
-
--- Monographs Table: Canonical Clinical Grounding Knowledge Base
-CREATE TABLE monographs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    salt_name VARCHAR(255) NOT NULL UNIQUE,
-    canonical_inn VARCHAR(255) NOT NULL,
-    cas_number VARCHAR(64) NULL,
-    pubchem_cid INTEGER NULL,
-    indications TEXT NOT NULL,
-    contraindications TEXT NOT NULL,
-    dosage_guidelines TEXT NOT NULL,
-    side_effects TEXT NOT NULL,
-    source_standard VARCHAR(32) DEFAULT 'Indian Pharmacopoeia'
-);
-
-CREATE UNIQUE INDEX idx_monographs_salt_name ON monographs(salt_name);
-
--- User Profiles Table: Patient medical conditions for personalization
-CREATE TABLE user_profiles (
-    user_id VARCHAR(128) PRIMARY KEY,
-    email VARCHAR(255) NOT NULL,
-    age INTEGER NULL,
-    gender VARCHAR(32) NULL,
-    is_pregnant BOOLEAN DEFAULT 0,
-    is_lactating BOOLEAN DEFAULT 0,
-    conditions TEXT DEFAULT '[]', -- JSON string array: ["CKD", "Hypertension"]
-    allergies TEXT DEFAULT '[]',  -- JSON string array: ["Penicillin", "NSAIDs"]
-    current_medications TEXT DEFAULT '[]', -- JSON string array: ["Metformin 500mg"]
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+-- Persistent RAG Vector Embeddings (Migration 003)
+CREATE TABLE monograph_embeddings (
+    id VARCHAR(36) PRIMARY KEY,
+    ingredient_id VARCHAR(36) NULL REFERENCES ingredients(id) ON DELETE CASCADE,
+    medicine_name VARCHAR(255) NOT NULL,
+    section VARCHAR(128) NOT NULL,
+    content_hash VARCHAR(64) NOT NULL UNIQUE,
+    embedding_model VARCHAR(64) NOT NULL,
+    embedding_json TEXT NOT NULL
 );
 ```
+
+Full 14-table ORM set: `analyses`, `extracted_entities`, `analysis_sources`, `sources`, `products`, `product_ingredients`, `ingredients`, `ingredient_aliases`, `clinical_information`, `drug_interactions`, `external_reference_cache`, `feedback_records`, `model_versions`, and `monograph_embeddings`.
 
 ---
 
 ## 5. API Endpoint Specifications & OpenAPI Contracts
 
-### 5.1 Endpoint: `POST /api/v1/analyses/scan`
-* **Purpose:** Upload medicine package image, execute full analysis pipeline, and return verification report.
-* **Content-Type:** `multipart/form-data`
-* **Request Parameters:**
-  * `file`: Binary file stream (image formats `.jpg`, `.jpeg`, `.png`, `.webp`, max $15\text{ MB}$).
-  * `user_id`: Optional string identifying the authenticated patient.
+### 5.1 Endpoint: `POST /api/v1/analyses` (`?async_mode=true` or sync) & `PATCH /api/v1/analyses/{analysis_id}/confirm`
+* **Purpose:** Upload medicine package image, execute full analysis pipeline (synchronously returning `200 OK AnalysisResponse`, or asynchronously returning `202 Accepted AnalysisCreateResponse` with SSE progress on `/analyses/{id}/stream`), and support inline salt/strength re-verification (`PATCH /confirm`).
+* **Content-Type:** `multipart/form-data` (`file`: `.jpg`, `.jpeg`, `.png`, `.webp`, max $15\text{ MB}$, max $25\text{ MP}$) + `X-Session-ID` or `Authorization: Bearer <firebase_jwt>`.
 
-#### Response Payload (`200 OK` Application/JSON):
+#### Response Payload (`200 OK` `AnalysisResponse` on `GET /api/v1/analyses/{id}` or sync `POST`):
 ```json
 {
-  "id": 104,
-  "detected_brand_name": "Dolo 650",
-  "manufacturer": "Micro Labs Ltd.",
-  "confidence_score": 0.94,
-  "status": "completed",
-  "raw_ocr_text": "Dolo 650\nEach tablet contains:\nParacetamol IP 650mg\nExcipients q.s.",
-  "active_salts": [
+  "analysis_id": "a06bd945-5057-467c-8cf4-e2d9982b8489",
+  "status": "verified",
+  "processing_time_ms": 940,
+  "confidence": {
+    "ocr_quality": 0.92,
+    "extraction_quality": 0.95,
+    "identity_confidence": 0.96,
+    "evidence_coverage": 0.95
+  },
+  "product": {
+    "id": "prod-dolo-650",
+    "detected_name": "Dolo 650",
+    "dosage_form": "Tablet",
+    "manufacturer": "Micro Labs Ltd.",
+    "is_verified": true,
+    "batch_number": "DL650B",
+    "expiry_date": "08/2027",
+    "regulatory_schedule": "Schedule H",
+    "is_expired": false
+  },
+  "batch_number": "DL650B",
+  "expiry_date": "08/2027",
+  "regulatory_schedule": "Schedule H",
+  "is_expired": false,
+  "active_ingredients": [
     {
-      "salt_name": "Paracetamol",
-      "canonical_inn": "Paracetamol",
-      "strength_value": 650.0,
-      "strength_unit": "mg",
-      "pharmacopeial_standard": "IP",
-      "therapeutic_category": "Analgesic & Antipyretic",
+      "canonical_name": "Paracetamol",
+      "raw_label_text": "Paracetamol IP 650 mg",
+      "strength": { "raw_text": "650 mg", "numeric_value": 650.0, "unit": "mg", "basis": "per tablet" },
+      "role": "active",
       "confidence": 0.98
     }
   ],
-  "excipients": [
-    "Microcrystalline Cellulose",
-    "Magnesium Stearate",
-    "Povidone"
-  ],
-  "clinical_summary": {
-    "indications": "Relief of mild to moderate pain and pyrexia (fever).",
-    "safe_usage": "Adult dose: 1 tablet every 4 to 6 hours as required. Do not exceed 4 tablets in 24 hours.",
-    "warnings": "Liver toxicity warning: Overdose may cause severe liver damage.",
-    "contraindications": "Hypersensitivity to paracetamol; severe active hepatic impairment."
-  },
-  "created_at": "2026-11-05T06:15:00Z"
+  "safety_profile": {
+    "purpose_summary": "Fever and mild to moderate pain relief.",
+    "precautions": ["Do not exceed 4000 mg/day adult Paracetamol dose."],
+    "contraindications": ["Severe active hepatic impairment."],
+    "adverse_effects": ["Rare hypersensitivity rash"]
+  }
 }
 ```
 
-### 5.2 Endpoint: `POST /api/v1/personalization/analyze`
+### 5.2 Endpoint: `POST /api/v1/personalize`
 * **Purpose:** Evaluates safety and flags contraindications against user health profile.
 * **Content-Type:** `application/json`
 
-#### Request Payload:
+#### Request Payload (`PersonalizeRequest`):
 ```json
 {
-  "user_profile": {
-    "age": 58,
-    "gender": "Female",
-    "is_pregnant": false,
-    "conditions": ["Chronic Kidney Disease (Stage 3)", "Peptic Ulcer"],
-    "allergies": ["Aspirin", "Ibuprofen"],
-    "current_medications": ["Amlodipine 5mg", "Pantoprazole 40mg"]
-  },
-  "detected_salts": [
-    {
-      "salt_name": "Ibuprofen",
-      "strength": "400 mg"
-    }
-  ]
+  "product_name": "Combiflam",
+  "active_ingredients": ["Ibuprofen", "Paracetamol"],
+  "dosages": ["400 mg", "325 mg"],
+  "user_allergies": ["Aspirin", "Ibuprofen"],
+  "user_conditions": ["Chronic Kidney Disease (Stage 3)", "Peptic Ulcer"],
+  "current_medications": ["Amlodipine 5mg", "Pantoprazole 40mg"]
 }
 ```
 
@@ -311,15 +320,20 @@ CREATE TABLE user_profiles (
 ### 5.4 Specialized Endpoint Architecture & Cross-Reference Mapping
 | HTTP Verb | Path | Subsystem / Competency | Detailed Specification |
 |---|---|---|---|
-| `POST` | `/api/v1/analyses` | Optical scan pipeline & spatial OCR | [Section 5.1](#51-endpoint-post-apiv1analyses) |
-| `POST` | `/api/v1/analyses/text` | Multimodal manual text search fallback | [Section 5.3](#53-endpoint-post-apiv1analysestext) |
-| `DELETE` | `/api/v1/analyses/{analysis_id}` | Session-scoped scan deletion (`204 No Content`, cascaded cleanup) | [Section 5.1](#51-endpoint-post-apiv1analyses) |
+| `GET` | `/api/v1/health` & `/health/ready` | Liveness `SELECT 1` & deep DB/OCR/RAG/Redis readiness probe | `app/api/v1/endpoints/health.py` |
+| `POST` | `/api/v1/analyses` (`?async_mode=true`) | Optical scan pipeline, spatial OCR & async job queue (`202` / `200`) | [Section 5.1](#51-endpoint-post-apiv1analyses-async_modetrue-or-sync--patch-apiv1analysesanalysis_idconfirm) |
+| `GET` | `/api/v1/analyses/{id}/status` & `/stream` | Async scan stage polling & Server-Sent Events progress stream | `app/api/v1/endpoints/analyses.py` |
+| `PATCH` | `/api/v1/analyses/{analysis_id}/confirm` | Inline salt/strength re-verification (`AnalysisConfirmRequest`) | `app/api/v1/endpoints/analyses.py` |
+| `POST` | `/api/v1/analyses/text` | Multimodal manual text search fallback (`201 Created`) | [Section 5.3](#53-endpoint-post-apiv1analysestext) |
+| `DELETE` | `/api/v1/analyses/{analysis_id}` | Session-scoped scan deletion (`204 No Content`, cascaded cleanup) | `app/api/v1/endpoints/analyses.py` |
+| `POST` | `/api/v1/auth/revoke` | Firebase UID JWT revocation (`{"status": "revoked", "revoked": true}`) | `app/api/v1/endpoints/auth.py` |
+| `DELETE` | `/api/v1/account/data` | Caller-owned scan & feedback wipe + Firebase JWT auto-revocation | `app/api/v1/endpoints/account.py` |
 | `POST` | `/api/v1/personalize` | Structured JSON clinical risk evaluation (W1) | [Section 5.2](#52-endpoint-post-apiv1personalize) |
-| `POST` | `/api/v1/personalize/verify-key` | Live validation of user BYOK Gemini API key | [Section 12.4](#12-streaming-ai-architecture--server-sent-events-kalvium-week-2-streaming-responses) |
+| `POST` | `/api/v1/personalize/verify-key` | Live validation of user BYOK Gemini API key | `app/api/v1/endpoints/personalization.py` |
 | `POST` | `/api/v1/personalize/chat/stream` | Word-by-word Server-Sent Events (SSE) (W2) | [Section 12](#12-streaming-ai-architecture--server-sent-events-kalvium-week-2-streaming-responses) |
 | `POST` | `/api/v1/personalize/agent/query` | Gemini autonomous database tool calling (W3) | [Section 13](#13-autonomous-function-calling--tool-use-architecture-kalvium-week-3-tool-use) |
-| `POST` | `/api/v1/personalize/rag/query` | In-memory cosine vector store & monograph RAG (W4) | [Section 14](#14-clinical-vector-store--retrieval-augmented-generation-rag-architecture-kalvium-week-4-rag) |
-| `POST/GET/PUT/DELETE` | `/api/v1/feedback` | MongoDB NoSQL asynchronous CRUD operations | [Section 9](#9-nosql-document-storage--mongodb-crud-layer-kalvium-nosql) |
+| `POST` | `/api/v1/personalize/rag/query` | Hybrid BM25 + Cosine RAG (`512d`/`768d`) & clinical synonyms (W4) | [Section 14](#14-clinical-vector-store--retrieval-augmented-generation-rag-architecture-kalvium-week-4-rag) |
+| `POST/GET/PUT/DELETE` | `/api/v1/feedback` | SQL (`feedback_records`) / MongoDB (`scan_feedback`) CRUD | [Section 9](#9-nosql-document-storage--mongodb-crud-layer-kalvium-nosql) |
 
 ---
 
@@ -376,71 +390,51 @@ stateDiagram-v2
 * **Runtime Error Contract (`app/core/errors.py` & `app/main.py`):** All domain failures extend `MedLensException` and serialize via `ErrorResponse` (`error_code`, `message`, `details`, `timestamp`). Includes `RateLimitExceededError` (`429 Too Many Requests`, `ERR_RATE_LIMIT_EXCEEDED`, `Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`), while unhandled exceptions return a sanitized `500` JSON payload (`ERR_INTERNAL_SERVER_ERROR`: `"An unexpected internal error occurred."`) with full CORS and security headers attached.
 
 ```python
-# app/core/exceptions.py
-from fastapi import HTTPException, status
+# app/core/errors.py
+class MedLensException(Exception):
+    def __init__(self, error_code: str, message: str, status_code: int = 400, details: Optional[Dict[str, Any]] = None):
+        self.error_code = error_code
+        self.message = message
+        self.status_code = status_code
+        self.details = details or {}
 
-class MedLensException(HTTPException):
-    def __init__(self, code: str, message: str, status_code: int = status.HTTP_400_BAD_REQUEST):
-        super().__init__(status_code=status_code, detail={"code": code, "message": message})
+class ImageValidationError(MedLensException):
+    # Raised on unsupported MIME magic bytes, >15 MB file, >25 MP image, or Laplacian blur < threshold
+    ...
 
-class ImageTooBlurryException(MedLensException):
-    def __init__(self, variance: float):
-        super().__init__(
-            code="ERR_IMAGE_BLURRY",
-            message=f"Image clarity is insufficient (Laplacian variance: {variance:.1f} < 100.0). Please hold steady and recapture in brighter light.",
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY
-        )
+class AnalysisNotFoundError(MedLensException):
+    # HTTP 404 ERR_ANALYSIS_NOT_FOUND
+    ...
 
-class NoPackagingTextFoundException(MedLensException):
-    def __init__(self):
-        super().__init__(
-            code="ERR_OCR_NO_TEXT",
-            message="No legible text or pharmaceutical composition markings were detected in the frame.",
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY
-        )
-
-class UnsupportedImageFormatException(MedLensException):
-    def __init__(self, mime_type: str):
-        super().__init__(
-            code="ERR_UNSUPPORTED_FORMAT",
-            message=f"File MIME type '{mime_type}' is unsupported. Only JPEG, PNG, and WebP images are permitted.",
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
-        )
+class RateLimitExceededError(MedLensException):
+    # HTTP 429 ERR_RATE_LIMIT_EXCEEDED (with Retry-After and X-RateLimit-* headers)
+    ...
 ```
 
 ---
 
 ## 8. Test Strategy & Verification Suites
 
-### 8.1 Automated Unit & Integration Testing (207 Tests Across 28 Suites)
-MedLens maintains 100% automated test coverage across all image processing, OCR adapters, INN normalization, multi-salt queries, and REST endpoints:
-* **Test Runner:** `pytest` with `pytest-asyncio` plugin.
-* **Test Fixtures:**
-  * In-memory async SQLite database (`sqlite+aiosqlite:///:memory:`).
-  * Mocked OpenCV test arrays (sharp contrast grid vs. blurred Gaussian noise).
-  * Mocked HTTP responses for openFDA and PubChem endpoints.
+### 8.1 Automated Unit, Integration & E2E Testing
+MedLens enforces continuous automated testing across **33 backend pytest modules**, **7 Vitest files**, and **4 Playwright + Axe specs**:
+* **Backend Test Runner:** `pytest` with `pytest-asyncio` and custom markers (`ocr_real`, `postgres`, `slow` in `backend/pyproject.toml`):
+  * Hermetic suite (`-m "not ocr_real and not postgres"`): **`247 passed, 5 deselected`** (covers `test_auth_access_control.py`, `test_async_jobs_and_privacy.py`, `test_analysis_pipeline.py`, `test_rag_pipeline.py`, `test_rule_extractor.py`, `test_preprocessor.py`, `test_rate_limit.py`, `test_health.py`).
+  * Real OCR gate (`-m ocr_real`): **4 tests** in `test_ocr_real_eval.py` against `frontend/public/samples/` & `samples_ground_truth.json`.
+  * PostgreSQL migration gate (`-m postgres`): `test_migrations_postgres.py` runs `alembic upgrade head` (`001`–`003`) + `command.check` zero-drift + seeded CRUD on `postgres:16` in CI.
+* **Frontend Test Runners:** Vitest + Testing Library (`7 files, 22 tests passed`) and Playwright + `@axe-core/playwright` (`6 tests in 4 files` listed).
 
 ```python
-# backend/tests/test_image_preprocessing.py
-import pytest
+# backend/tests/test_preprocessor.py (excerpt)
 import numpy as np
-from app.services.image.preprocessor import ImagePreprocessor
+from app.services.preprocessor import ImagePreprocessor
 
 def test_laplacian_blur_detection_sharp():
-    # Synthetic sharp image: checkerboard pattern
     sharp_img = np.zeros((400, 400), dtype=np.uint8)
     sharp_img[::20, :] = 255
     sharp_img[:, ::20] = 255
     preprocessor = ImagePreprocessor()
     variance = preprocessor.compute_blur_variance(sharp_img)
-    assert variance > 100.0, f"Expected sharp variance > 100, got {variance}"
-
-def test_laplacian_blur_detection_blurred():
-    # Synthetic blurred image: uniform constant value
-    blurred_img = np.ones((400, 400), dtype=np.uint8) * 128
-    preprocessor = ImagePreprocessor()
-    variance = preprocessor.compute_blur_variance(blurred_img)
-    assert variance < 10.0, f"Expected blurred variance < 10, got {variance}"
+    assert variance > 100.0
 ```
 
 ---
@@ -496,21 +490,26 @@ class MongoFeedbackRepository:
 
 ---
 
-## 10. Custom Middleware & Request Performance Tracking (Kalvium: Middleware)
+## 10. Custom Middleware, Security Headers & Rate Limiting (Kalvium: Middleware)
 
-MedLens registers custom HTTP middleware in `app.main:create_application()`:
+MedLens registers custom HTTP middleware in `app.main:create_application()` alongside `SlidingWindowRateLimiter` (in-memory or Redis-backed via `REDIS_URL`) and optional Sentry PII scrubbing (`init_sentry()` / `scrub_sentry_event()`):
 
 ```python
 @app.middleware("http")
-async def request_performance_and_audit_middleware(request: Request, call_next):
-    """Measures request duration, attaches audit headers, and enforces security headers."""
-    import time
+async def audit_and_security_headers_middleware(request: Request, call_next):
+    """Assigns X-Request-ID, measures request duration, and enforces security headers."""
+    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     start_time = time.perf_counter()
     response = await call_next(request)
-    process_time_ms = (time.perf_counter() - start_time) * 1000.0
-    response.headers["X-Process-Time-Ms"] = f"{process_time_ms:.2f}"
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Process-Time-Ms"] = f"{(time.perf_counter() - start_time) * 1000.0:.2f}"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(self), microphone=()"
+    response.headers["X-XSS-Protection"] = "0"
+    if settings.ENVIRONMENT.lower() == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 ```
 
@@ -617,11 +616,11 @@ To comply strictly with Render's 512MB RAM ceiling and avoid cold-start latency 
              │
              ▼
 ┌────────────────────────────────────────────────────────┐
-│ `ClinicalVectorStore` (In-Memory Float32 Matrix)       │
-│  - Storage Footprint: <2MB RAM                         │
-│  - Dimension-Isolated Cosine Similarity (L2-normed)    │
+│ `ClinicalVectorStore` + `BM25Index` (<5MB RAM)         │
+│  - `BM25Index` (k1=1.5, b=0.75) + `CLINICAL_SYNONYMS`  │
+│  - `search_hybrid`: 0.6 * cosine + 0.4 * norm_BM25     │
+│  - Synced to `monograph_embeddings` SQL table (Mig 003)│
 │  - Full-Corpus 512d Fallback on Partial Online Errors  │
-│    cos(θ) = (u · v) / (||u|| * ||v||)                  │
 └────────────────────────────────────────────────────────┘
              │
              ▼ (Top-K Semantic Ranking)
@@ -645,14 +644,14 @@ $$\text{similarity}(\mathbf{q}, \mathbf{c}) = \mathbf{q} \cdot \mathbf{c} = \sum
 This allows top-$K$ search across thousands of monograph chunks to execute in $<5\text{ms}$ with zero external vector database infrastructure.
 
 ### 14.3 API & Schema Specifications
-- **Endpoint:** `POST /api/v1/personalize/rag/query`
+- **Endpoint:** `POST /api/v1/personalize/rag/query` (dispatches async `await rag_service.aquery_rag(request, db_session=db)` syncing persisted `monograph_embeddings` before retrieval)
 - **Request Body (`RAGQueryRequest`):**
-  - `query` (str): Patient clinical inquiry (e.g., *"What is the maximum daily dosage of paracetamol for adults?"*).
-  - `top_k` (int, default 3): Number of semantic passages to retrieve.
-  - `min_similarity` (float, default 0.1): Relevance cutoff threshold.
-  - `api_key` (optional str): Optional BYOK Gemini key for online `text-embedding-004` and generation.
+  - `query` (str): Patient clinical inquiry (e.g., *"What are hepatic injury risks for Paracetamol?"* — expanded via bidirectional `CLINICAL_SYNONYMS`).
+  - `top_k` (int, default `3`): Number of semantic passages to retrieve.
+  - `min_similarity` (float, default `0.15`): Relevance cutoff threshold (`0.15` offline / `0.25` online calibration).
+  - `gemini_api_key` (optional str): Optional BYOK Gemini key for online `text-embedding-004` and generation.
 - **Response Body (`RAGQueryResponse`):**
   - `query` (str): Original query echo.
   - `answer` (str): Clinical response synthesized from retrieved context with citation anchors.
-  - `retrieved_chunks` (List[`RetrievedChunkSchema`]): Ranked passages with `chunk_id`, `medicine_name`, `source`, `section`, `snippet`, and `similarity_score`.
-  - `model_used` (str): Embedding/generation model identifier.
+  - `retrieved_chunks` (List[`RetrievedChunkSchema`]): Ranked passages with `chunk_id`, `medicine_name`, `source_name`, `section`, `text`, and `similarity_score`.
+  - `model_used` (str): Embedding/generation model identifier (`offline-hybrid-bm25-ngram` or Gemini hybrid).
