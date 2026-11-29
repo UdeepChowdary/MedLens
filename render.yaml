@@ -1,3 +1,10 @@
+databases:
+  - name: medlens-db
+    plan: free
+    region: oregon
+    databaseName: medlens
+    user: medlens_admin
+
 services:
   # 1. MedLens FastAPI Deterministic Verification Engine & Personalization API
   - type: web
@@ -11,6 +18,11 @@ services:
     envVars:
       - key: ENVIRONMENT
         value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: medlens-db
+          property: connectionString
+      - key: FIREBASE_PROJECT_ID
+        value: medlens-8e318
       - key: CORS_ORIGINS
-        sync: false
-        value: "http://localhost:3000,https://*.vercel.app,https://*.onrender.com"
+        value: "http://localhost:3000,https://med-lens-drab.vercel.app"

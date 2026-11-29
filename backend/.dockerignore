@@ -10,6 +10,13 @@ htmlcov
 env/
 venv/
 medlens.db
-tests/test_images/
+*.db
+*.sqlite
+*.sqlite3
+tests/
+data/raw/
+data/eval/
+scripts/
+tools/
 scratch/
-
+requirements-dev.txt

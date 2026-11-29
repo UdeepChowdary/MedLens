@@ -1,7 +1,14 @@
 # syntax=docker/dockerfile:1
+FROM python:3.11-slim AS builder
+
+WORKDIR /build
+COPY requirements.txt .
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir --prefix=/install -r requirements.txt
+
 FROM python:3.11-slim AS runner
 
-# Install essential system libraries for OpenCV, PaddleOCR, and Tesseract
+# Install essential system libraries for OpenCV headless and Tesseract OCR
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     libgl1 \
@@ -16,15 +23,9 @@ RUN useradd -m -u 1001 medlens
 
 WORKDIR /app
 
-# Copy dependency specifications and install
-COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
-
-# Copy source code and configuration
+COPY --from=builder /install /usr/local
 COPY . .
 
-# Set permissions for unprivileged user
 RUN chown -R medlens:medlens /app
 
 USER medlens

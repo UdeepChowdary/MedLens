@@ -1,17 +1,21 @@
-"""Lightweight, bounded in-memory sliding-window rate limiter for MedLens API routes."""
+"""Lightweight, bounded sliding-window rate limiter with optional Redis multi-worker backend."""
 
 from __future__ import annotations
 
 from collections import deque
+import logging
 import math
 import threading
 import time
-from typing import Callable, Deque, Dict, Tuple
+from typing import Awaitable, Callable, Deque, Dict, Optional, Tuple
+import uuid
 
 from fastapi import Request, Response
 
 from app.core.config import settings
 from app.core.errors import RateLimitExceededError
+
+logger = logging.getLogger(__name__)
 
 
 class SlidingWindowRateLimiter:
@@ -55,7 +59,6 @@ class SlidingWindowRateLimiter:
                 if len(self._buckets) >= self.max_buckets:
                     self._prune_stale_locked(now)
                 while len(self._buckets) >= self.max_buckets:
-                    # Evict oldest inserted/tracked bucket if still at capacity
                     oldest_key = next(iter(self._buckets))
                     del self._buckets[oldest_key]
                 dq = deque()
@@ -79,7 +82,65 @@ class SlidingWindowRateLimiter:
             self._ops_since_prune = 0
 
 
+class RedisSlidingWindowBackend:
+    """Distributed Redis ZSET sliding-window limiter with graceful fail-open/fallback."""
+
+    def __init__(self, redis_url: str, window_seconds: float = 60.0):
+        self.redis_url = redis_url
+        self.window_seconds = window_seconds
+        self._client = None
+
+    def _get_client(self):
+        if self._client is None:
+            import redis.asyncio as aioredis
+            self._client = aioredis.from_url(self.redis_url, decode_responses=True, socket_timeout=0.5)
+        return self._client
+
+    async def check(self, key: str, limit: int) -> Optional[Tuple[bool, int, int]]:
+        """Checks distributed Redis ZSET window; returns None if Redis is unreachable."""
+        if limit <= 0:
+            return True, 0, 0
+        now_ms = int(time.time() * 1000)
+        window_ms = int(self.window_seconds * 1000)
+        cutoff_ms = now_ms - window_ms
+        redis_key = f"medlens:rl:{key}"
+        member = f"{now_ms}:{uuid.uuid4().hex[:8]}"
+
+        try:
+            client = self._get_client()
+            async with client.pipeline(transaction=True) as pipe:
+                pipe.zremrangebyscore(redis_key, 0, cutoff_ms)
+                pipe.zcard(redis_key)
+                pipe.zrange(redis_key, 0, 0, withscores=True)
+                _, current_count, oldest = await pipe.execute()
+
+            if int(current_count) >= limit:
+                oldest_ms = int(oldest[0][1]) if oldest else now_ms
+                retry_after = max(1, math.ceil((oldest_ms + window_ms - now_ms) / 1000.0))
+                return False, 0, retry_after
+
+            async with client.pipeline(transaction=True) as pipe:
+                pipe.zadd(redis_key, {member: now_ms})
+                pipe.pexpire(redis_key, window_ms + 1000)
+                await pipe.execute()
+
+            remaining = max(0, limit - int(current_count) - 1)
+            return True, remaining, 0
+        except Exception as exc:
+            logger.warning("Redis rate limiter unavailable (%s); falling back to local limiter.", exc)
+            return None
+
+
 rate_limiter = SlidingWindowRateLimiter()
+_redis_backends: Dict[str, RedisSlidingWindowBackend] = {}
+
+
+def _get_redis_backend(redis_url: str) -> RedisSlidingWindowBackend:
+    backend = _redis_backends.get(redis_url)
+    if backend is None:
+        backend = RedisSlidingWindowBackend(redis_url=redis_url)
+        _redis_backends[redis_url] = backend
+    return backend
 
 
 def get_client_ip(request: Request) -> str:
@@ -89,10 +150,10 @@ def get_client_ip(request: Request) -> str:
     return "unknown"
 
 
-def rate_limit(bucket: str, limit_attr: str) -> Callable[[Request, Response], None]:
-    """Builds a FastAPI dependency enforcing a per-IP sliding-window rate limit."""
+def rate_limit(bucket: str, limit_attr: str) -> Callable[[Request, Response], Awaitable[None]]:
+    """Builds an async FastAPI dependency enforcing a per-IP sliding-window rate limit."""
 
-    def _enforce_rate_limit(request: Request, response: Response) -> None:
+    async def _enforce_rate_limit(request: Request, response: Response) -> None:
         if not getattr(settings, "RATE_LIMIT_ENABLED", True):
             return
 
@@ -102,7 +163,16 @@ def rate_limit(bucket: str, limit_attr: str) -> Callable[[Request, Response], No
 
         client_ip = get_client_ip(request)
         key = f"{bucket}:{client_ip}"
-        allowed, remaining, retry_after = rate_limiter.check(key=key, limit=limit)
+
+        result: Optional[Tuple[bool, int, int]] = None
+        redis_url = getattr(settings, "REDIS_URL", None)
+        if redis_url:
+            result = await _get_redis_backend(redis_url).check(key=key, limit=limit)
+
+        if result is None:
+            result = rate_limiter.check(key=key, limit=limit)
+
+        allowed, remaining, retry_after = result
         if not allowed:
             raise RateLimitExceededError(
                 retry_after=retry_after,
