@@ -36,8 +36,8 @@ def _ensure_runtime_compatibility():
         pass
 
 
-# Ensure flags are configured before any paddle/paddleocr imports happen
-_ensure_runtime_compatibility()
+# Flags are configured lazily inside is_available() / _get_ocr_instance() so importing
+# this module in 512MB Render containers does not eagerly import torch or paddleocr.
 
 
 class PaddleOCREngine(BaseOCREngine):
@@ -60,7 +60,7 @@ class PaddleOCREngine(BaseOCREngine):
         self._enable_orientation_retry = enable_orientation_retry
         self._ocr_instance = None
         self._init_lock = threading.Lock()
-        self._version = self._detect_version()
+        self._version = "unavailable"
 
     @property
     def name(self) -> str:
@@ -78,6 +78,7 @@ class PaddleOCREngine(BaseOCREngine):
             return "unavailable"
 
     def is_available(self) -> bool:
+        _ensure_runtime_compatibility()
         if self._version == "unavailable":
             # Re-check in case package was installed after class loading
             self._version = self._detect_version()

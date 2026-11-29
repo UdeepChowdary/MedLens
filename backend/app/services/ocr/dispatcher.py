@@ -6,6 +6,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image
 
+from app.core.config import settings
 from app.core.errors import OCREngineUnavailableError, OCRExecutionError
 from app.schemas.ocr import OCRResult
 from .base import BaseOCREngine
@@ -14,6 +15,17 @@ from .tesseract_engine import TesseractOCREngine
 from .paddle_engine import PaddleOCREngine
 
 logger = logging.getLogger(__name__)
+
+
+def _is_paddle_enabled() -> bool:
+    """Gates heavy PaddleOCR probing in low-RAM production containers unless explicitly enabled."""
+    env_flag = os.getenv("OCR_ENABLE_PADDLE")
+    if env_flag is not None:
+        return env_flag.strip().lower() in {"1", "true", "yes"}
+    cfg_flag = getattr(settings, "OCR_ENABLE_PADDLE", None)
+    if cfg_flag is not None:
+        return bool(cfg_flag)
+    return getattr(settings, "ENVIRONMENT", "development").lower() not in {"production", "prod"}
 
 
 class OCRDispatcher:
@@ -31,12 +43,39 @@ class OCRDispatcher:
         engines: Optional[Dict[str, BaseOCREngine]] = None,
         preference_order: Optional[List[str]] = None,
     ):
-        self._engines: Dict[str, BaseOCREngine] = engines if engines is not None else {
-            "paddleocr": PaddleOCREngine(),
-            "tesseract": TesseractOCREngine(),
-            "mock": MockOCREngine(),
-        }
-        self._preference_order = preference_order or list(self.DEFAULT_PREFERENCE)
+        paddle_enabled = _is_paddle_enabled() or self.DEFAULT_PRIMARY == "paddleocr"
+        if engines is not None:
+            self._engines = engines
+        else:
+            self._engines = {
+                "tesseract": TesseractOCREngine(),
+                "mock": MockOCREngine(),
+            }
+            if paddle_enabled:
+                self._engines["paddleocr"] = PaddleOCREngine()
+
+        if preference_order is not None:
+            self._preference_order = preference_order
+        else:
+            base_pref = list(self.DEFAULT_PREFERENCE)
+            if not paddle_enabled:
+                base_pref = [e for e in base_pref if e != "paddleocr"] or ["tesseract"]
+            self._preference_order = base_pref
+
+    def prewarm(self) -> List[str]:
+        """Optionally probes/warms enabled real OCR engines at application startup."""
+        warmed: List[str] = []
+        for name in self._preference_order:
+            eng = self._engines.get(name)
+            if eng and eng.is_available():
+                if hasattr(eng, "_get_ocr_instance"):
+                    try:
+                        eng._get_ocr_instance()
+                    except Exception as exc:
+                        logger.warning("OCR prewarm failed for '%s': %s", name, exc)
+                        continue
+                warmed.append(name)
+        return warmed
 
     def register_engine(self, name: str, engine: BaseOCREngine) -> None:
         """Registers a custom OCR engine adapter."""

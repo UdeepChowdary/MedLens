@@ -69,6 +69,10 @@ async def lifespan(app: FastAPI):
             await session.commit()
             if purged_scans:
                 logger.info("Purged %d expired anonymous scan records.", purged_scans)
+        if getattr(settings, "OCR_PREWARM", False):
+            from app.services.ocr.dispatcher import OCRDispatcher
+            warmed = await asyncio.to_thread(OCRDispatcher().prewarm)
+            logger.info("OCR prewarm completed for engines: %s", warmed)
         logger.info("Database schemas, seed monographs, and RAG vector store verified.")
     except Exception as exc:
         logger.warning(f"Database auto-initialization warning: {exc}")
@@ -246,6 +250,12 @@ def create_application() -> FastAPI:
 
     # 3. Mount API v1 router
     app.include_router(api_router, prefix=settings.API_V1_STR)
+
+    try:
+        from app.core.logging import init_sentry
+        init_sentry()
+    except Exception as exc:
+        logger.debug("Optional Sentry initialization skipped: %s", exc)
 
     return app
 
