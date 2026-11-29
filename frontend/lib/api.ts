@@ -58,6 +58,10 @@ export interface ProductReport {
   dosage_form: string;
   manufacturer?: string;
   is_verified: boolean;
+  batch_number?: string | null;
+  expiry_date?: string | null;
+  regulatory_schedule?: string | null;
+  is_expired?: boolean | null;
 }
 
 export interface AnalysisSummary {
@@ -98,6 +102,22 @@ export interface AnalysisResponse {
   audit_hash: string;
   sources: EvidenceSource[];
   limitations: string[];
+  batch_number?: string | null;
+  expiry_date?: string | null;
+  regulatory_schedule?: string | null;
+  is_expired?: boolean | null;
+}
+
+export interface AnalysisConfirmItem {
+  canonical_name: string;
+  strength_numeric?: number | null;
+  strength_unit?: string;
+  basis?: string | null;
+}
+
+export interface AnalysisConfirmRequest {
+  ingredients: AnalysisConfirmItem[];
+  product_name?: string | null;
 }
 
 export interface AttributeComparison {
@@ -141,19 +161,114 @@ export type ApiError = {
   details?: Record<string, unknown>;
 };
 
-/** Retrieves or initializes cryptographically random session token for record access control (ML-046). */
-export function getClientSessionId(): string {
-  if (typeof window === "undefined") return "default-session";
-  try {
-    let sess = localStorage.getItem("medlens_session_id");
-    if (!sess) {
-      sess = `sess_${crypto.randomUUID().replace(/-/g, "")}`;
-      localStorage.setItem("medlens_session_id", sess);
+const SESSION_STORAGE_KEY = "medlens_session_id";
+const SESSION_COOKIE_NAME = "medlens_guest_session";
+let memorySessionToken: string | null = null;
+
+function generateSessionToken(): string {
+  if (typeof crypto !== "undefined") {
+    if (typeof crypto.randomUUID === "function") {
+      return `sess_${crypto.randomUUID().replace(/-/g, "")}`;
     }
-    return sess;
-  } catch {
-    return "default-session";
+    if (typeof crypto.getRandomValues === "function") {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      return `sess_${hex}`;
+    }
   }
+  return `sess_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`;
+}
+
+function readSessionCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  try {
+    const match = document.cookie
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`));
+    if (!match) return null;
+    const val = decodeURIComponent(match.slice(SESSION_COOKIE_NAME.length + 1)).trim();
+    return val && val !== "default-session" ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionCookie(token: string): void {
+  if (typeof document === "undefined") return;
+  try {
+    const secureAttr =
+      typeof window !== "undefined" && window.location?.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=2592000; SameSite=Lax${secureAttr}`;
+  } catch {
+    // Ignore cookie write restrictions
+  }
+}
+
+function persistSessionToken(token: string): void {
+  memorySessionToken = token;
+  try {
+    localStorage.setItem(SESSION_STORAGE_KEY, token);
+  } catch {
+    // Ignore localStorage restrictions
+  }
+  try {
+    sessionStorage.setItem(SESSION_STORAGE_KEY, token);
+  } catch {
+    // Ignore sessionStorage restrictions
+  }
+  writeSessionCookie(token);
+}
+
+/**
+ * Retrieves or initializes a per-browser cryptographically random `sess_<uuid>` token
+ * across localStorage, sessionStorage, cookie, and in-memory fallbacks.
+ * Never falls back to a shared `"default-session"` token in browser contexts.
+ */
+export function getClientSessionId(): string {
+  if (typeof window === "undefined") return "";
+  const candidates: (string | null)[] = [];
+  try {
+    candidates.push(localStorage.getItem(SESSION_STORAGE_KEY));
+  } catch {
+    candidates.push(null);
+  }
+  try {
+    candidates.push(sessionStorage.getItem(SESSION_STORAGE_KEY));
+  } catch {
+    candidates.push(null);
+  }
+  candidates.push(readSessionCookie(), memorySessionToken);
+
+  const existing = candidates.find((c) => typeof c === "string" && c.trim().length > 0 && c !== "default-session");
+  if (existing) {
+    persistSessionToken(existing);
+    return existing;
+  }
+
+  const fresh = generateSessionToken();
+  persistSessionToken(fresh);
+  return fresh;
+}
+
+/** Rotates the browser guest session token (used on logout to isolate subsequent guest sessions). */
+export function rotateClientSessionId(): string {
+  if (typeof window === "undefined") return "";
+  memorySessionToken = null;
+  try {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // Ignore storage restrictions
+  }
+  try {
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // Ignore storage restrictions
+  }
+  const fresh = generateSessionToken();
+  persistSessionToken(fresh);
+  return fresh;
 }
 
 /**
@@ -216,9 +331,10 @@ export function clearStoredGeminiApiKey(): void {
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const sessionToken = getClientSessionId();
-  const headers: Record<string, string> = {
-    "X-Session-ID": sessionToken,
-  };
+  const headers: Record<string, string> = {};
+  if (sessionToken) {
+    headers["X-Session-ID"] = sessionToken;
+  }
   if (typeof window !== "undefined") {
     if (isFirebaseConfigured && auth?.currentUser) {
       try {
@@ -262,23 +378,75 @@ const OFFLINE_ERROR: ApiError = {
   message: "You are offline. Reconnect to the internet to analyze medicines or manage your records.",
 };
 
+const DEFAULT_JSON_TIMEOUT_MS = 15_000;
+const DEFAULT_UPLOAD_TIMEOUT_MS = 45_000;
+
+class RequestTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "RequestTimeoutError";
+  }
+}
+
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const callerSignal = options.signal;
+  if (callerSignal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }
+
+  const controller = new AbortController();
+  let didTimeout = false;
+
+  const onCallerAbort = () => controller.abort();
+  callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+
+  const timer = setTimeout(() => {
+    didTimeout = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+  } catch (err: unknown) {
+    if (didTimeout && !callerSignal?.aborted) {
+      throw new RequestTimeoutError(timeoutMs);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener("abort", onCallerAbort);
+  }
+}
+
 async function request<T>(
   path: string,
-  options?: RequestInit
+  options?: RequestInit,
+  timeoutMs = DEFAULT_JSON_TIMEOUT_MS
 ): Promise<{ data: T | null; error: ApiError | null }> {
   if (isClientOffline()) {
     return { data: null, error: OFFLINE_ERROR };
   }
   try {
     const authHeaders = await getAuthHeaders();
-    const res = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...authHeaders,
-        ...(options?.headers ?? {}),
+    const res = await fetchWithTimeout(
+      `${API_BASE}${path}`,
+      {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+          ...(options?.headers ?? {}),
+        },
       },
-    });
+      timeoutMs
+    );
 
     if (!res.ok) {
       const rawErr = await res.json().catch(() => ({ error_code: "ERR_UNKNOWN", message: res.statusText }));
@@ -304,6 +472,15 @@ async function request<T>(
     const data = JSON.parse(text);
     return { data: data as T, error: null };
   } catch (err: unknown) {
+    if (err instanceof RequestTimeoutError) {
+      return {
+        data: null,
+        error: {
+          error_code: "ERR_TIMEOUT",
+          message: "Request timed out while waiting for the MedLens backend. If the server is waking up, please retry.",
+        },
+      };
+    }
     if ((err instanceof DOMException && err.name === "AbortError") || options?.signal?.aborted) {
       return {
         data: null,
@@ -320,7 +497,7 @@ async function request<T>(
       data: null,
       error: {
         error_code: "ERR_NETWORK",
-        message: "Could not reach the MedLens backend. Ensure the server is running on port 8000.",
+        message: "Could not reach the MedLens backend. Please check your connection and try again.",
       },
     };
   }
@@ -332,7 +509,7 @@ async function request<T>(
 export async function uploadAnalysis(
   file: File,
   signal?: AbortSignal,
-  options?: { asyncMode?: boolean }
+  options?: { asyncMode?: boolean; timeoutMs?: number }
 ): Promise<{ data: AnalysisCreateResponse | null; error: ApiError | null }> {
   if (isClientOffline()) {
     return { data: null, error: OFFLINE_ERROR };
@@ -341,6 +518,7 @@ export async function uploadAnalysis(
   formData.append("file", file);
   const query = options?.asyncMode ? "?async_mode=true" : "";
   const uploadUrl = `${API_BASE}/analyses${query}`;
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS;
 
   const parseErrorResponse = async (res: Response): Promise<ApiError> => {
     const rawErr = await res.json().catch(() => ({ error_code: "ERR_UPLOAD", message: res.statusText }));
@@ -355,14 +533,18 @@ export async function uploadAnalysis(
 
   try {
     const authHeaders = await getAuthHeaders();
-    const res = await fetch(uploadUrl, {
-      method: "POST",
-      body: formData,
-      headers: {
-        ...authHeaders,
+    const res = await fetchWithTimeout(
+      uploadUrl,
+      {
+        method: "POST",
+        body: formData,
+        headers: {
+          ...authHeaders,
+        },
+        signal,
       },
-      signal,
-    });
+      timeoutMs
+    );
 
     if (!res.ok) {
       return { data: null, error: await parseErrorResponse(res) };
@@ -371,6 +553,15 @@ export async function uploadAnalysis(
     const data = await res.json();
     return { data: data as AnalysisCreateResponse, error: null };
   } catch (err: unknown) {
+    if (err instanceof RequestTimeoutError) {
+      return {
+        data: null,
+        error: {
+          error_code: "ERR_TIMEOUT",
+          message: "Upload timed out waiting for the analysis server. Please retry in a few seconds.",
+        },
+      };
+    }
     if ((err instanceof DOMException && err.name === "AbortError") || signal?.aborted) {
       return {
         data: null,
@@ -387,18 +578,31 @@ export async function uploadAnalysis(
         return { data: null, error: { error_code: "ERR_ABORTED", message: "Upload cancelled." } };
       }
       const authHeaders = await getAuthHeaders();
-      const retryRes = await fetch(uploadUrl, {
-        method: "POST",
-        body: formData,
-        headers: { ...authHeaders },
-        signal,
-      });
+      const retryRes = await fetchWithTimeout(
+        uploadUrl,
+        {
+          method: "POST",
+          body: formData,
+          headers: { ...authHeaders },
+          signal,
+        },
+        timeoutMs
+      );
       if (retryRes.ok) {
         const retryData = await retryRes.json();
         return { data: retryData as AnalysisCreateResponse, error: null };
       }
       return { data: null, error: await parseErrorResponse(retryRes) };
     } catch (retryErr: unknown) {
+      if (retryErr instanceof RequestTimeoutError) {
+        return {
+          data: null,
+          error: {
+            error_code: "ERR_TIMEOUT",
+            message: "Upload timed out waiting for the analysis server. Please retry in a few seconds.",
+          },
+        };
+      }
       if ((retryErr instanceof DOMException && retryErr.name === "AbortError") || signal?.aborted) {
         return { data: null, error: { error_code: "ERR_ABORTED", message: "Upload cancelled." } };
       }
@@ -412,7 +616,7 @@ export async function uploadAnalysis(
       error: {
         error_code: "ERR_NETWORK",
         message:
-          "Upload failed. If the backend was idle, Render takes ~45 seconds to spin up from sleep. Please wait a few seconds and try again.",
+          "Upload failed. If the backend was idle, cloud workers take ~30–45 seconds to wake from sleep. Please wait a moment and try again.",
       },
     };
   }
@@ -436,6 +640,29 @@ export async function getAnalysis(
   signal?: AbortSignal
 ): Promise<{ data: AnalysisResponse | null; error: ApiError | null }> {
   return request<AnalysisResponse>(`/analyses/${analysisId}`, { signal });
+}
+
+/** Re-verify user-edited salt names and strengths against the pharmacopeia DB without re-uploading. */
+export async function confirmAnalysisIngredients(
+  analysisId: string,
+  payload: AnalysisConfirmRequest,
+  signal?: AbortSignal
+): Promise<{ data: AnalysisResponse | null; error: ApiError | null }> {
+  return request<AnalysisResponse>(`/analyses/${encodeURIComponent(analysisId)}/confirm`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+/** Revoke server-side Firebase JWT session on logout (best-effort, bounded timeout). */
+export async function revokeAuthSession(): Promise<boolean> {
+  const { data } = await request<{ status: string }>(
+    "/auth/revoke",
+    { method: "POST" },
+    5000
+  );
+  return data?.status === "revoked";
 }
 
 /** Poll analysis status (for real-time pipeline progress). */
@@ -700,6 +927,16 @@ export async function checkHealth(): Promise<boolean> {
   return data?.status === "healthy" || data?.status === "ok";
 }
 
+/** Non-blocking backend wake-up ping with bounded 8s timeout (swallows errors). */
+export async function pingBackendHealth(): Promise<boolean> {
+  try {
+    const { data } = await request<{ status: string }>(`/health`, undefined, 8000);
+    return data?.status === "healthy" || data?.status === "ok";
+  } catch {
+    return false;
+  }
+}
+
 // ─── Personalization & BYOK Gemini API ─────────────────────────────────────────
 
 export interface AllergyMatch {
@@ -750,10 +987,14 @@ export interface VerifyKeyResponse {
 export async function personalizeAnalysis(
   req: PersonalizeRequest
 ): Promise<{ data: PersonalizeResponse | null; error: ApiError | null }> {
-  return request<PersonalizeResponse>(`/personalize`, {
-    method: "POST",
-    body: JSON.stringify(req),
-  });
+  return request<PersonalizeResponse>(
+    `/personalize`,
+    {
+      method: "POST",
+      body: JSON.stringify(req),
+    },
+    35_000
+  );
 }
 
 /** Test-validate a user-supplied Gemini API key. */

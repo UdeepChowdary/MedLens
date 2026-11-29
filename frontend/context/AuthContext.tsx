@@ -12,7 +12,12 @@ import {
 } from "firebase/auth";
 import { auth, googleProvider, isFirebaseConfigured } from "@/lib/firebase";
 import { loadProfileFromFirestore } from "@/lib/firebaseSync";
-import { clearStoredGeminiApiKey } from "@/lib/api";
+import {
+  clearStoredGeminiApiKey,
+  getClientSessionId,
+  revokeAuthSession,
+  rotateClientSessionId,
+} from "@/lib/api";
 
 export interface MedLensUser {
   uid: string;
@@ -154,12 +159,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = async () => {
     if (isFirebaseConfigured && auth) {
+      if (auth.currentUser) {
+        await revokeAuthSession().catch(() => false);
+      }
       await signOut(auth);
     }
     setUser(null);
     localStorage.removeItem("medlens_local_user");
     localStorage.removeItem("medlens_auth_token");
-    localStorage.removeItem("medlens_session_id");
+    rotateClientSessionId();
     localStorage.removeItem("medlens_user_allergies");
     localStorage.removeItem("medlens_user_conditions");
     localStorage.removeItem("medlens_user_medications");
@@ -209,7 +217,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (isFirebaseConfigured && auth?.currentUser) {
       return auth.currentUser.getIdToken();
     }
-    return localStorage.getItem("medlens_auth_token") || localStorage.getItem("medlens_session_id");
+    return localStorage.getItem("medlens_auth_token") || getClientSessionId() || null;
   };
 
   return (

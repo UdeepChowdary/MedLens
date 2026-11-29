@@ -18,6 +18,7 @@ import {
   streamAnalysisProgress,
   isTerminalAnalysisStage,
   AnalysisJobStatus,
+  pingBackendHealth,
 } from "@/lib/api";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
 import { handleTabListKeyDown } from "@/lib/useTabKeyboard";
@@ -135,6 +136,9 @@ export default function ScanPage() {
   const requestAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (typeof navigator === "undefined" || navigator.onLine !== false) {
+      void pingBackendHealth();
+    }
     const timer = setTimeout(() => {
       try {
         const storedKey = getStoredGeminiApiKey();
