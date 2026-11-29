@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     RUN_MIGRATIONS_ON_STARTUP: bool = False
     ANONYMOUS_SCAN_TTL_DAYS: int = 7
     FIREBASE_PROJECT_ID: str = "medlens-8e318"
+    ALLOW_DEFAULT_SESSION_FALLBACK: bool = True
+    OCR_ENABLE_PADDLE: Optional[bool] = None
+    OCR_PREWARM: bool = False
+    SENTRY_DSN: Optional[str] = None
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_ANALYSES_PER_MINUTE: int = 20
     RATE_LIMIT_AI_PER_MINUTE: int = 30
