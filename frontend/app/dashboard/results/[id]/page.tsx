@@ -10,14 +10,23 @@ import SafetyModule from "@/components/report/SafetyModule";
 import PersonalizedConsultation from "@/components/report/PersonalizedConsultation";
 import AIStreamingConsultant from "@/components/report/AIStreamingConsultant";
 import VoiceReadout from "@/components/results/VoiceReadout";
+import SaltConfirmationBar from "@/components/report/SaltConfirmationBar";
 import { ScrollReveal } from "@/components/ScrollReveal";
+import { useAuth } from "@/context/AuthContext";
 import { getAnalysis, checkInteractions, AnalysisResponse, InteractionRecord } from "@/lib/api";
+import {
+  getSavedDailyMedications,
+  isMedicationInDailyList,
+  toggleDailyMedication,
+} from "@/lib/firebaseSync";
 import {
   resolveMedicationSalts,
   toIngredientId,
   formatSaltName,
   findDuplicateActiveSalts,
   findAllergyConflict,
+  buildDailyMedicationLabel,
+  filterOtherDailyMedications,
   DuplicateTherapyWarning,
 } from "@/lib/medications";
 
@@ -47,6 +56,7 @@ function computeAllergyMatches(data: AnalysisResponse, userAllergies: string[]) 
 export default function ResultsPage() {
   const params = useParams();
   const id = typeof params?.id === "string" ? params.id : Array.isArray(params?.id) ? params.id[0] : "demo-scan";
+  const { user } = useAuth();
 
   const [sourceImage, setSourceImage] = useState<string | null>(null);
   const [report, setReport] = useState<AnalysisResponse | null>(null);
@@ -54,9 +64,58 @@ export default function ResultsPage() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [userAllergies, setUserAllergies] = useState<string[]>([]);
   const [userConditions, setUserConditions] = useState<string[]>([]);
+  const [dailyMeds, setDailyMeds] = useState<string[]>([]);
+  const [isUpdatingDailyMeds, setIsUpdatingDailyMeds] = useState(false);
+  const [dailyMedNotice, setDailyMedNotice] = useState<string | null>(null);
   const [matchedAllergies, setMatchedAllergies] = useState<{ ingredient: string; allergy: string }[]>([]);
   const [medInteractions, setMedInteractions] = useState<InteractionRecord[]>([]);
   const [duplicateSalts, setDuplicateSalts] = useState<DuplicateTherapyWarning[]>([]);
+
+  const recomputeSafetyChecks = useCallback(
+    async (
+      data: AnalysisResponse,
+      allergiesList: string[],
+      medicationsList: string[],
+      signal?: AbortSignal
+    ) => {
+      setMatchedAllergies(computeAllergyMatches(data, allergiesList));
+
+      const otherMeds = filterOtherDailyMedications(medicationsList, data.product.detected_name);
+      if (otherMeds.length > 0) {
+        const scannedSalts = data.active_ingredients.flatMap((ing) =>
+          resolveMedicationSalts(ing.canonical_name)
+        );
+        const medEntries = [
+          { name: data.product.detected_name || "This medicine", salts: scannedSalts },
+          ...otherMeds.map((medName) => ({
+            name: medName,
+            salts: resolveMedicationSalts(medName),
+          })),
+        ];
+
+        setDuplicateSalts(findDuplicateActiveSalts(medEntries));
+
+        const uniqueIds = Array.from(
+          new Set(medEntries.flatMap((entry) => entry.salts.map((s) => toIngredientId(s))))
+        );
+        if (uniqueIds.length >= 2) {
+          const { data: intData } = await checkInteractions(uniqueIds, signal);
+          if (signal?.aborted) return;
+          if (intData && intData.length > 0) {
+            setMedInteractions(intData);
+          } else {
+            setMedInteractions([]);
+          }
+        } else {
+          setMedInteractions([]);
+        }
+      } else {
+        setDuplicateSalts([]);
+        setMedInteractions([]);
+      }
+    },
+    []
+  );
 
   const loadReport = useCallback(async (signal?: AbortSignal) => {
     setIsLoading(true);
@@ -77,11 +136,7 @@ export default function ResultsPage() {
         const parsed = JSON.parse(c);
         if (Array.isArray(parsed)) storedConditions = parsed;
       }
-      const m = localStorage.getItem("medlens_user_medications");
-      if (m) {
-        const parsed = JSON.parse(m);
-        if (Array.isArray(parsed)) storedMedications = parsed;
-      }
+      storedMedications = getSavedDailyMedications();
       const img = sessionStorage.getItem(`scanned_image_${id}`);
       setSourceImage(img);
     } catch {
@@ -90,6 +145,7 @@ export default function ResultsPage() {
 
     setUserAllergies(storedAllergies);
     setUserConditions(storedConditions);
+    setDailyMeds(storedMedications);
 
     const { data, error } = await getAnalysis(id, signal);
     if (signal?.aborted) return;
@@ -97,41 +153,10 @@ export default function ResultsPage() {
       if (error.error_code !== "ERR_ABORTED") setFetchError(error.message);
     } else if (data) {
       setReport(data);
-      setMatchedAllergies(computeAllergyMatches(data, storedAllergies));
-
-      // Cross-check against user's saved Current Daily Medications
-      if (storedMedications.length > 0) {
-        const scannedSalts = data.active_ingredients.flatMap((ing) =>
-          resolveMedicationSalts(ing.canonical_name)
-        );
-        const medEntries = [
-          { name: data.product.detected_name || "This medicine", salts: scannedSalts },
-          ...storedMedications.map((medName) => ({
-            name: medName,
-            salts: resolveMedicationSalts(medName),
-          })),
-        ];
-
-        setDuplicateSalts(findDuplicateActiveSalts(medEntries));
-
-        const uniqueIds = Array.from(
-          new Set(medEntries.flatMap((entry) => entry.salts.map((s) => toIngredientId(s))))
-        );
-        if (uniqueIds.length >= 2) {
-          const { data: intData } = await checkInteractions(uniqueIds);
-          if (intData && intData.length > 0) {
-            setMedInteractions(intData);
-          } else {
-            setMedInteractions([]);
-          }
-        }
-      } else {
-        setDuplicateSalts([]);
-        setMedInteractions([]);
-      }
+      await recomputeSafetyChecks(data, storedAllergies, storedMedications, signal);
     }
     setIsLoading(false);
-  }, [id]);
+  }, [id, recomputeSafetyChecks]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -143,6 +168,33 @@ export default function ResultsPage() {
       clearTimeout(timer);
     };
   }, [loadReport]);
+
+  const currentDailyMedLabel = report
+    ? buildDailyMedicationLabel(
+        report.product.detected_name,
+        report.active_ingredients.map((a) => a.canonical_name)
+      )
+    : "";
+  const isInDailyMeds = Boolean(
+    currentDailyMedLabel && isMedicationInDailyList(currentDailyMedLabel, dailyMeds)
+  );
+
+  const handleToggleDailyMed = async () => {
+    if (!report || !currentDailyMedLabel || isUpdatingDailyMeds) return;
+    setIsUpdatingDailyMeds(true);
+    try {
+      const { medications, added } = await toggleDailyMedication(currentDailyMedLabel, user?.uid);
+      setDailyMeds(medications);
+      setDailyMedNotice(
+        added
+          ? `Added "${currentDailyMedLabel}" to your Daily Medications.`
+          : `Removed "${currentDailyMedLabel}" from your Daily Medications.`
+      );
+      await recomputeSafetyChecks(report, userAllergies, medications);
+    } finally {
+      setIsUpdatingDailyMeds(false);
+    }
+  };
 
   const excipients =
     report?.inactive_ingredients.map((ing) => ({
@@ -165,6 +217,7 @@ export default function ResultsPage() {
                 color: "var(--blue)",
                 fontWeight: 600,
                 fontSize: "14px",
+                minHeight: "44px",
                 textDecoration: "none",
               }}
             >
@@ -175,32 +228,79 @@ export default function ResultsPage() {
               <span>Back to Scanner</span>
             </Link>
 
-            <button
-              type="button"
-              onClick={() => window.print()}
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              {report && currentDailyMedLabel && (
+                <button
+                  type="button"
+                  aria-pressed={isInDailyMeds}
+                  disabled={isUpdatingDailyMeds}
+                  onClick={() => void handleToggleDailyMed()}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    backgroundColor: isInDailyMeds ? "var(--surface-green)" : "var(--surface-blue)",
+                    color: isInDailyMeds ? "var(--green)" : "var(--blue)",
+                    padding: "8px 14px",
+                    minHeight: "44px",
+                    borderRadius: "8px",
+                    border: `1px solid ${isInDailyMeds ? "var(--border-green)" : "var(--blue-border)"}`,
+                    fontWeight: 600,
+                    fontSize: "13.5px",
+                    cursor: isUpdatingDailyMeds ? "not-allowed" : "pointer",
+                  }}
+                >
+                  {isInDailyMeds ? "✓ In Daily Medications" : "+ Add to My Daily Medications"}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => window.print()}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  backgroundColor: "var(--card-bg)",
+                  color: "var(--text-primary)",
+                  padding: "8px 16px",
+                  minHeight: "44px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--border)",
+                  fontWeight: 600,
+                  fontSize: "13.5px",
+                  cursor: "pointer",
+                  boxShadow: "var(--shadow-sm)",
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>Print / Export PDF</span>
+              </button>
+            </div>
+          </div>
+
+          {dailyMedNotice && (
+            <div
+              role="status"
+              className="print-hide"
               style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                backgroundColor: "var(--card-bg)",
-                color: "var(--text-primary)",
-                padding: "8px 16px",
-                borderRadius: "8px",
-                border: "1px solid var(--border)",
+                marginBottom: "18px",
+                padding: "10px 16px",
+                borderRadius: "10px",
+                backgroundColor: "var(--surface-blue)",
+                border: "1px solid var(--blue-border)",
+                color: "var(--blue)",
+                fontSize: "13px",
                 fontWeight: 600,
-                fontSize: "13.5px",
-                cursor: "pointer",
-                boxShadow: "var(--shadow-sm)",
               }}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              <span>Print / Export PDF</span>
-            </button>
-          </div>
+              {dailyMedNotice}
+            </div>
+          )}
 
           {/* Loading State */}
           {isLoading && (
@@ -294,7 +394,18 @@ export default function ResultsPage() {
                     <h2 style={{ fontSize: "16.5px", fontWeight: 700, color: "var(--amber)", margin: 0 }}>
                       Interaction Alert With Your Current Daily Medications
                     </h2>
-                    <Link href="/dashboard/profile" style={{ fontSize: "12.5px", fontWeight: 600, color: "var(--blue)", textDecoration: "none" }}>
+                    <Link
+                      href="/dashboard/profile"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        minHeight: "44px",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        color: "var(--blue)",
+                        textDecoration: "none",
+                      }}
+                    >
                       Manage daily meds →
                     </Link>
                   </div>
@@ -328,6 +439,22 @@ export default function ResultsPage() {
                 confidence={report.confidence.identity_confidence}
                 confidenceDetails={report.confidence}
                 sourceImage={sourceImage}
+                batchNumber={report.batch_number ?? report.product.batch_number}
+                expiryDate={report.expiry_date ?? report.product.expiry_date}
+                regulatorySchedule={report.regulatory_schedule ?? report.product.regulatory_schedule}
+                isExpired={report.is_expired ?? report.product.is_expired}
+              />
+
+              {/* 2b. Inline Salt & Strength Re-Verification (P1) */}
+              <SaltConfirmationBar
+                analysisId={id}
+                initialStatus={report.status}
+                productName={report.product.detected_name}
+                activeIngredients={report.active_ingredients}
+                onConfirmed={(updated) => {
+                  setReport(updated);
+                  void recomputeSafetyChecks(updated, userAllergies, dailyMeds);
+                }}
               />
 
               {/* 3. Safety Warnings & Purpose (Critical warnings elevated above AI chat) */}
@@ -433,10 +560,10 @@ export default function ResultsPage() {
                   </p>
                 </div>
                 <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                  <Link href="/dashboard/compare" className="btn-secondary" style={{ padding: "9px 16px", fontSize: "13.5px", textDecoration: "none" }}>
+                  <Link href="/dashboard/compare" className="btn-secondary" style={{ padding: "10px 16px", minHeight: "44px", fontSize: "13.5px", textDecoration: "none" }}>
                     Compare Brands
                   </Link>
-                  <Link href="/dashboard/scan" className="btn-primary" style={{ padding: "9px 16px", fontSize: "13.5px", textDecoration: "none" }}>
+                  <Link href="/dashboard/scan" className="btn-primary" style={{ padding: "10px 16px", minHeight: "44px", fontSize: "13.5px", textDecoration: "none" }}>
                     Scan Another
                   </Link>
                 </div>
