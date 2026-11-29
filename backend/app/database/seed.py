@@ -333,7 +333,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "id": "src-dailymed-allegra",
             "source_name": "DailyMed - Allegra (Fexofenadine Hydrochloride) FDA Label",
             "source_type": "regulatory_label",
-            "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=29b9cf99-63ff-4cfc-8ff2-d04b30e46b3f",
+            "source_url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=fexofenadine",
             "jurisdiction": "US",
         },
         {
@@ -347,7 +347,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "id": "src-dailymed-ascoril",
             "source_name": "DailyMed - Dextromethorphan, Phenylephrine and Chlorpheniramine Oral Solution",
             "source_type": "regulatory_label",
-            "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=361ebc6b-ee0b-4f4a-85d1-ea91bf14070a",
+            "source_url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=dextromethorphan",
             "jurisdiction": "US",
         },
         {
@@ -361,7 +361,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "id": "src-dailymed-toprol",
             "source_name": "DailyMed - Toprol-XL / Betaloc (Metoprolol Succinate) FDA Label",
             "source_type": "regulatory_label",
-            "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=02f107f9-81a0-47bf-a1fd-c4e94119d832",
+            "source_url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=metoprolol%20succinate",
             "jurisdiction": "US",
         },
         {
@@ -375,7 +375,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "id": "src-dailymed-cipro",
             "source_name": "DailyMed - Cipro / Ciplox (Ciprofloxacin) FDA Structured Product Label",
             "source_type": "regulatory_label",
-            "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=072a74c7-e6f9-467a-bb80-e3746a51d953",
+            "source_url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=ciprofloxacin",
             "jurisdiction": "US",
         },
         {
@@ -389,7 +389,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "id": "src-dailymed-plavix",
             "source_name": "DailyMed - Plavix / Clopilet (Clopidogrel Bisulfate) FDA Label",
             "source_type": "regulatory_label",
-            "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=b9c4fcfb-6f8e-4a6c-9a4d-080c98f8253d",
+            "source_url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=clopidogrel",
             "jurisdiction": "US",
         },
         {
@@ -403,7 +403,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "id": "src-dailymed-diflucan",
             "source_name": "DailyMed - Diflucan / Forcan (Fluconazole) FDA Label",
             "source_type": "regulatory_label",
-            "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4270d180-2c78-4ea7-9092-23fcfb6ab73c",
+            "source_url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=fluconazole",
             "jurisdiction": "US",
         },
         {
@@ -417,7 +417,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "id": "src-dailymed-amaryl",
             "source_name": "DailyMed - Amaryl / Glycomet-GP (Glimepiride) FDA Label",
             "source_type": "regulatory_label",
-            "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=05d76295-a4b5-412e-a5fa-cb2ee8979354",
+            "source_url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=glimepiride",
             "jurisdiction": "US",
         },
         {
@@ -459,7 +459,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "id": "src-dailymed-micardis",
             "source_name": "DailyMed - Micardis / Telma (Telmisartan) Black Box Fetal Toxicity Label",
             "source_type": "regulatory_label",
-            "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=033bf9e4-3996-41b9-8c46-921d152a5124",
+            "source_url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=telmisartan",
             "jurisdiction": "US",
         },
         {
@@ -473,7 +473,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "id": "src-dailymed-synthroid",
             "source_name": "DailyMed - Synthroid / Thyronorm (Levothyroxine Sodium) FDA Label",
             "source_type": "regulatory_label",
-            "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=c29ee2d9-130a-4da2-ac88-b27b3b4ff97e",
+            "source_url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=levothyroxine%20sodium",
             "jurisdiction": "US",
         },
         {
@@ -487,7 +487,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "id": "src-dailymed-voltaren",
             "source_name": "DailyMed - Voltaren / Voveran (Diclofenac Sodium) FDA Label",
             "source_type": "regulatory_label",
-            "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=3be7e722-1d54-474d-b6a9-858fc92fb384",
+            "source_url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query=diclofenac%20sodium",
             "jurisdiction": "US",
         },
         {
@@ -2168,7 +2168,7 @@ async def seed_database(session: AsyncSession) -> Dict[str, int]:
             "ingredient_a_id": "ing-atorvastatin",
             "ingredient_b_id": "ing-azithromycin",
             "severity": "minor",
-            "clinical_effect": "Azithromycin may slightly increase atorvastatin exposure via CYP3A4 inhibition. Monitor for unexplained muscle pain or myopathy symptoms.",
+            "clinical_effect": "While azithromycin exhibits weak CYP3A4 inhibition compared with clarithromycin or erythromycin, macrolide co-administration with statins warrants monitoring for unexplained muscle pain or myopathy.",
             "source_id": "src-pubchem-interaction-atorvastatin-azithromycin",
         },
         {

@@ -125,6 +125,7 @@ async def query_clinical_agent_with_tools(
 @router.post("/rag/query", response_model=RAGQueryResponse, dependencies=[_ai_rate_limit])
 async def query_clinical_rag(
     request: RAGQueryRequest,
+    db: AsyncSession = Depends(get_db),
 ) -> RAGQueryResponse:
     """Retrieval-Augmented Generation (RAG) over Clinical Monographs (Kalvium Placement Milestone Week 4).
     
@@ -133,4 +134,4 @@ async def query_clinical_rag(
     3. Synthesizes clinical explanation citing official pharmacopeia sources.
     """
     rag_service = ClinicalRAGService()
-    return await asyncio.to_thread(rag_service.query_rag, request)
+    return await rag_service.aquery_rag(request, db_session=db)

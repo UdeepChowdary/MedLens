@@ -16,6 +16,8 @@ from app.models.clinical import DrugInteraction, ClinicalInformation
 from app.repositories.product_repository import ProductRepository
 from app.repositories.ingredient_repository import IngredientRepository
 from app.repositories.interaction_repository import InteractionRepository
+from app.services.references.cache import ReferenceCache
+from app.services.references.coordinator import ReferenceCoordinator
 
 
 async def search_medicine_database(session: AsyncSession, query: str) -> Dict[str, Any]:
@@ -96,26 +98,34 @@ async def check_drug_interaction(session: AsyncSession, drug_a: str, drug_b: str
 
     async def resolve_to_salts(drug_name: str) -> List[Ingredient]:
         salts = []
-        # Try product first
-        p = await prod_repo.get_by_brand_name(drug_name)
-        if not p:
-            prods = await prod_repo.search(drug_name, limit=1)
-            if prods:
-                p = prods[0]
+        clean_name = drug_name.strip()
+        # 1. Exact brand-name match first
+        p = await prod_repo.get_by_brand_name(clean_name)
         if p:
             for c in p.compositions:
                 if c.ingredient:
                     salts.append(c.ingredient)
             return salts
 
-        # Try ingredient
-        ing = await ing_repo.find_canonical_by_alias(drug_name)
-        if not ing:
-            ings = await ing_repo.search(drug_name, limit=1)
-            if ings:
-                ing = ings[0]
+        # 2. Exact canonical ingredient / alias before fuzzy product search
+        #    (prevents "Paracetamol" from resolving to a multi-salt combo product like Combiflam)
+        ing = await ing_repo.find_canonical_by_alias(clean_name)
         if ing:
             salts.append(ing)
+            return salts
+
+        # 3. Partial product brand search
+        prods = await prod_repo.search(clean_name, limit=1)
+        if prods:
+            for c in prods[0].compositions:
+                if c.ingredient:
+                    salts.append(c.ingredient)
+            return salts
+
+        # 4. Partial ingredient fallback
+        ings = await ing_repo.search(clean_name, limit=1)
+        if ings:
+            salts.append(ings[0])
         return salts
 
     salts_a = await resolve_to_salts(drug_a)
@@ -125,9 +135,14 @@ async def check_drug_interaction(session: AsyncSession, drug_a: str, drug_b: str
     names_b = [s.preferred_name.lower() for s in salts_b]
 
     # Check for Duplicate Active Ingredient Therapy (e.g. Dolo 650 + Combiflam both have Paracetamol)
-    overlap = set(names_a).intersection(set(names_b))
+    overlap = sorted(set(names_a).intersection(set(names_b)))
     if overlap:
-        shared_name = list(overlap)[0].title()
+        shared_name = overlap[0].title()
+        extra_note = (
+            " For Paracetamol/Acetaminophen, exceeding 4,000 mg/day can cause acute hepatotoxicity (fatal liver injury)."
+            if any(k in shared_name.lower() for k in ("paracetamol", "acetaminophen"))
+            else f" Cumulative dosing of {shared_name} increases toxicity and dose-dependent adverse effects."
+        )
         return {
             "interaction_found": True,
             "severity": "HIGH",
@@ -136,26 +151,41 @@ async def check_drug_interaction(session: AsyncSession, drug_a: str, drug_b: str
             "shared_ingredient": shared_name,
             "clinical_warning": (
                 f"DUPLICATE THERAPY HAZARD: Both '{drug_a}' and '{drug_b}' contain {shared_name}. "
-                f"Taking both concurrently creates a severe overdose risk. For Paracetamol/Acetaminophen, "
-                f"exceeding 4,000 mg/day can cause acute hepatotoxicity (fatal liver injury). "
+                f"Taking both concurrently creates a severe overdose risk.{extra_note} "
                 f"Do not combine without direct medical supervision."
             ),
         }
 
-    # Query pairwise documented drug interactions from database
+    # Query pairwise documented drug interactions ONLY across drug A <-> drug B (avoid intra-product FDC leaks)
     if salts_a and salts_b:
         interaction_repo = InteractionRepository(session)
-        all_ids = [s.id for s in salts_a] + [s.id for s in salts_b]
+        ids_a = {s.id for s in salts_a}
+        ids_b = {s.id for s in salts_b}
+        all_ids = list(ids_a | ids_b)
         documented = await interaction_repo.find_interactions_for_ingredients(all_ids)
-        if documented:
-            first_int = documented[0]
+        cross_interactions = [
+            inter
+            for inter in documented
+            if (inter.ingredient_a_id in ids_a and inter.ingredient_b_id in ids_b)
+            or (inter.ingredient_a_id in ids_b and inter.ingredient_b_id in ids_a)
+        ]
+        if cross_interactions:
+            severity_rank = {"contraindicated": 4, "major": 3, "high": 3, "moderate": 2, "minor": 1}
+            cross_interactions.sort(
+                key=lambda item: severity_rank.get((item.severity or "").lower(), 0),
+                reverse=True,
+            )
+            primary_int = cross_interactions[0]
+            combined_effects = " | ".join(
+                dict.fromkeys(inter.clinical_effect for inter in cross_interactions if inter.clinical_effect)
+            )
             return {
                 "interaction_found": True,
-                "severity": first_int.severity.upper(),
+                "severity": primary_int.severity.upper(),
                 "risk_type": "PHARMACOKINETIC_INTERACTION",
                 "drugs_evaluated": [drug_a, drug_b],
-                "clinical_warning": first_int.clinical_effect,
-                "source": first_int.source.source_name if first_int.source else "Clinical Pharmacopeia Monograph",
+                "clinical_warning": combined_effects or primary_int.clinical_effect,
+                "source": primary_int.source.source_name if primary_int.source else "Clinical Pharmacopeia Monograph",
             }
 
     # Common clinical rule check (Aspirin + NSAID / Ibuprofen)
@@ -215,6 +245,10 @@ async def get_monograph_safety(session: AsyncSession, drug_or_salt: str) -> Dict
     contraindications = []
     adverse_effects = []
 
+    ingredient_ids: List[str] = []
+    if p and p.compositions:
+        ingredient_ids = [c.ingredient_id for c in p.compositions if c.ingredient_id]
+
     if subject_id:
         stmt = select(ClinicalInformation).where(
             (ClinicalInformation.subject_id == subject_id) &
@@ -229,27 +263,57 @@ async def get_monograph_safety(session: AsyncSession, drug_or_salt: str) -> Dict
             elif claim.category == "adverse_effect":
                 adverse_effects.append(claim.claim_text)
 
-    # Baseline clinical fallback if unpopulated
+    if ingredient_ids and (not precautions or not contraindications):
+        ing_stmt = select(ClinicalInformation).where(
+            (ClinicalInformation.subject_id.in_(ingredient_ids)) &
+            (ClinicalInformation.subject_type == "ingredient")
+        )
+        ing_res = await session.execute(ing_stmt)
+        for claim in ing_res.scalars().all():
+            if claim.category == "precaution" and claim.claim_text not in precautions:
+                precautions.append(claim.claim_text)
+            elif claim.category == "contraindication" and claim.claim_text not in contraindications:
+                contraindications.append(claim.claim_text)
+            elif claim.category == "adverse_effect" and claim.claim_text not in adverse_effects:
+                adverse_effects.append(claim.claim_text)
+
+    # Fallback to ReferenceCoordinator (openFDA / PubChem / ReferenceCache) when local DB lacks claims
+    source_provenance: List[str] = ["MedLens Local Monograph Database"] if (precautions or contraindications) else []
     if not precautions and not contraindications:
-        lower = drug_or_salt.lower()
-        if "paracetamol" in lower or "dolo" in lower:
-            precautions = ["Do not exceed 4,000 mg per 24 hours.", "Caution in chronic alcoholic patients."]
-            contraindications = ["Severe active liver disease / hepatic impairment."]
-            adverse_effects = ["Rare: Allergic skin reactions, thrombocytopenia."]
-        elif "ibuprofen" in lower or "combiflam" in lower:
-            precautions = ["Take with food or milk to prevent GI upset.", "Avoid in late pregnancy (third trimester)."]
-            contraindications = ["Active peptic ulcer disease or history of GI bleeding.", "Severe renal failure."]
-            adverse_effects = ["Dyspepsia, heartburn, fluid retention."]
-        elif "pantoprazole" in lower or "pan" in lower:
-            precautions = ["Long-term therapy may reduce magnesium and calcium absorption.", "Take 30-60 min before breakfast."]
-            contraindications = ["Known hypersensitivity to substituted benzimidazoles."]
-            adverse_effects = ["Headache, mild diarrhea, abdominal discomfort."]
+        try:
+            coordinator = ReferenceCoordinator(cache=ReferenceCache(session=session))
+            lookups = await coordinator.lookup_ingredient(target_name)
+            verified_lookups = {
+                k: v for k, v in lookups.items()
+                if v and not (getattr(v, "raw_payload", None) or {}).get("inferred")
+            }
+            if verified_lookups:
+                profile = coordinator.consolidate_clinical_profile(verified_lookups)
+                sources = coordinator.build_evidence_sources(verified_lookups)
+                precautions = profile.get("warnings", [])[:5]
+                contraindications = profile.get("contraindications", [])[:5]
+                source_provenance = [s.name for s in sources]
+        except Exception:
+            pass
+
+    if not precautions and not contraindications:
+        return {
+            "medicine": target_name,
+            "found": False,
+            "precautions": [],
+            "contraindications": [],
+            "adverse_effects": [],
+            "source_provenance": source_provenance,
+            "uncertainty": f"No verified local or external pharmacopeia monograph found for '{target_name}'.",
+        }
 
     return {
         "medicine": target_name,
+        "found": True,
         "precautions": precautions,
         "contraindications": contraindications,
         "adverse_effects": adverse_effects,
+        "source_provenance": source_provenance,
     }
 
 
