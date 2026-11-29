@@ -36,7 +36,7 @@ class PubChemAdapter(BaseReferenceAdapter):
         if not clean_name:
             return None
 
-        url = f"{self.BASE_URL}/{quote(clean_name)}/property/MolecularFormula,MolecularWeight,CanonicalSMILES,IUPACName/JSON"
+        url = f"{self.BASE_URL}/{quote(clean_name, safe='')}/property/MolecularFormula,MolecularWeight,CanonicalSMILES,IUPACName/JSON"
 
         try:
             if self._client:

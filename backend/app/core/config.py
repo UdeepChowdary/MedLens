@@ -1,6 +1,6 @@
 """Application settings and environment configuration."""
 
-from typing import List, Union
+from typing import List, Optional, Union
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "MedLens Verification Engine"
     API_V1_STR: str = "/api/v1"
     ENVIRONMENT: str = "development"
+    LOG_FORMAT: str = "text"
     CORS_ORIGINS: Union[List[str], str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
@@ -18,11 +19,16 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite+aiosqlite:///./medlens.db"
     MONGODB_URL: str = "mongodb://localhost:27017"
     MONGODB_DB_NAME: str = "medlens_nosql"
+    FEEDBACK_STORAGE_BACKEND: str = "auto"
+    REDIS_URL: Optional[str] = None
+    RUN_MIGRATIONS_ON_STARTUP: bool = False
+    ANONYMOUS_SCAN_TTL_DAYS: int = 7
     FIREBASE_PROJECT_ID: str = "medlens-8e318"
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_ANALYSES_PER_MINUTE: int = 20
     RATE_LIMIT_AI_PER_MINUTE: int = 30
     RATE_LIMIT_FEEDBACK_PER_MINUTE: int = 30
+    RATE_LIMIT_READ_PER_MINUTE: int = 60
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

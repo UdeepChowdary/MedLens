@@ -59,7 +59,10 @@ class ReferenceCache:
         if expires_at < now:
             logger.info("Cache entry expired for %s; purging", cache_key)
             await session.delete(record)
-            await session.commit()
+            if session is self._session:
+                await session.flush()
+            else:
+                await session.commit()
             return None
 
         try:
@@ -142,18 +145,10 @@ class ReferenceCache:
         async with self._lock:
             if self._session:
                 result = await self._session.execute(stmt)
-                await self._session.commit()
+                await self._session.flush()
                 return result.rowcount
 
             async with async_session_factory() as session:
                 result = await session.execute(stmt)
                 await session.commit()
                 return result.rowcount
-            result = await self._session.execute(stmt)
-            await self._session.commit()
-            return result.rowcount
-
-        async with async_session_factory() as session:
-            result = await session.execute(stmt)
-            await session.commit()
-            return result.rowcount

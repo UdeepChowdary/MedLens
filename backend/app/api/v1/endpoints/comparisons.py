@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ProductNotFoundError
+from app.core.rate_limit import rate_limit
 from app.database.session import get_db
 from app.repositories.interaction_repository import InteractionRepository
 from app.repositories.product_repository import ProductRepository
@@ -12,15 +13,16 @@ from app.schemas.comparison import ComparisonResponse
 from app.services.comparison.engine import ComparisonEngine
 
 router = APIRouter()
+_read_rate_limit = Depends(rate_limit("read", "RATE_LIMIT_READ_PER_MINUTE"))
 
 
 class ComparisonRequest(BaseModel):
     """Request payload comparing two identified products."""
-    product_id_a: str = Field(description="First product ID, e.g. 'dolo-650'")
-    product_id_b: str = Field(description="Second product ID, e.g. 'calpol-500'")
+    product_id_a: str = Field(max_length=120, description="First product ID, e.g. 'dolo-650'")
+    product_id_b: str = Field(max_length=120, description="Second product ID, e.g. 'calpol-500'")
 
 
-@router.post("", response_model=ComparisonResponse)
+@router.post("", response_model=ComparisonResponse, dependencies=[_read_rate_limit])
 async def compare_products(
     payload: ComparisonRequest,
     db: AsyncSession = Depends(get_db),

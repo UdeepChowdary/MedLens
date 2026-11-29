@@ -105,7 +105,7 @@ class OpenFDAAdapter(BaseReferenceAdapter):
         canonical_substances = openfda_block.get("substance_name") or [drug_name.title()]
         canonical_name = canonical_substances[0].title()
 
-        source_url = f"https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query={quote(canonical_name)}"
+        source_url = f"https://dailymed.nlm.nih.gov/dailymed/search.cfm?labeltype=all&query={quote(canonical_name, safe='')}"
 
         return ReferenceData(
             source_name="openFDA Drug Product Labels",

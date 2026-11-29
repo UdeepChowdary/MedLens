@@ -1,7 +1,11 @@
 """MedLens FastAPI Application Entry Point."""
 
+import asyncio
+from datetime import datetime, timezone
+from pathlib import Path
 import re
 import time
+import uuid
 from contextlib import asynccontextmanager
 from typing import List, Optional, Tuple
 from fastapi import FastAPI, Request, Response, status
@@ -11,23 +15,61 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import settings
 from app.core.errors import MedLensException, ErrorResponse
-from app.core.logging import logger
+from app.core.logging import logger, request_id_ctx
 from app.api.v1.api import api_router
 from app.database.session import engine, Base, async_session_factory
 import app.models  # Ensure all SQLAlchemy models are registered on Base.metadata
 
 
+def _run_alembic_upgrade() -> None:
+    """Runs Alembic migrations up to head using backend/alembic.ini."""
+    from alembic import command
+    from alembic.config import Config
+
+    alembic_ini = Path(__file__).resolve().parents[1] / "alembic.ini"
+    cfg = Config(str(alembic_ini))
+    cfg.set_main_option("script_location", str(alembic_ini.parent / "migrations"))
+    command.upgrade(cfg, "head")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initializes database schema, seeds catalog, and disposes engines cleanly on shutdown."""
+    """Initializes database schema, seeds catalog, syncs RAG store, and disposes engines on shutdown."""
     try:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+        is_memory_sqlite = ":memory:" in settings.DATABASE_URL
+        if getattr(settings, "RUN_MIGRATIONS_ON_STARTUP", False) and not is_memory_sqlite:
+            await asyncio.to_thread(_run_alembic_upgrade)
+        else:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+
         async with async_session_factory() as session:
             from app.database.seed import seed_database
+            from app.repositories.analysis_repository import AnalysisRepository
+            from app.services.rag.rag_service import ensure_vector_store_seeded
+            from app.services.rag.vector_store import clinical_vector_store
+            from app.models.reference import ExternalReferenceCache
+            from sqlalchemy import delete as sql_delete
+
             await seed_database(session)
             await session.commit()
-        logger.info("Database schemas and seed monographs successfully verified.")
+
+            ensure_vector_store_seeded()
+            await clinical_vector_store.sync_from_db(session)
+
+            # Purge expired anonymous default-session scans and expired external cache rows
+            purged_scans = await AnalysisRepository(session).purge_expired_anonymous(
+                ttl_days=getattr(settings, "ANONYMOUS_SCAN_TTL_DAYS", 7)
+            )
+            await session.execute(
+                sql_delete(ExternalReferenceCache).where(
+                    ExternalReferenceCache.expires_at < datetime.now(timezone.utc)
+                )
+            )
+            await session.commit()
+            if purged_scans:
+                logger.info("Purged %d expired anonymous scan records.", purged_scans)
+        logger.info("Database schemas, seed monographs, and RAG vector store verified.")
     except Exception as exc:
         logger.warning(f"Database auto-initialization warning: {exc}")
     try:
@@ -92,7 +134,7 @@ def _internal_error_response() -> JSONResponse:
     )
 
 
-def _attach_security_headers(response: Response, process_time_ms: float) -> None:
+def _attach_security_headers(response: Response, process_time_ms: float, path: str = "") -> None:
     """Attaches timing, audit, and HTTP security headers to an outgoing response."""
     response.headers["X-Process-Time-Ms"] = f"{process_time_ms:.2f}"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -100,12 +142,17 @@ def _attach_security_headers(response: Response, process_time_ms: float) -> None
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(self), microphone=()"
     response.headers["X-XSS-Protection"] = "0"
-    if getattr(settings, "ENVIRONMENT", "development").lower() == "production":
+    if not path.startswith(("/docs", "/redoc")):
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    if path.startswith(("/api/v1/analyses", "/api/v1/feedback", "/api/v1/personalize")):
+        response.headers.setdefault("Cache-Control", "no-store")
+    if getattr(settings, "ENVIRONMENT", "development").lower() in {"production", "prod"}:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
 
 def create_application() -> FastAPI:
     """Factory creating and configuring the primary FastAPI instance."""
+    is_prod = getattr(settings, "ENVIRONMENT", "development").lower() in {"production", "prod"}
     app = FastAPI(
         title=settings.PROJECT_NAME,
         description=(
@@ -113,29 +160,43 @@ def create_application() -> FastAPI:
             "Deterministic extraction, normalization, and comparison."
         ),
         version="0.1.0",
-        openapi_url=f"{settings.API_V1_STR}/openapi.json",
-        docs_url="/docs",
-        redoc_url="/redoc",
+        openapi_url=None if is_prod else f"{settings.API_V1_STR}/openapi.json",
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
         lifespan=lifespan,
     )
 
     # 1. Custom Application Performance & Audit Middleware (registered before CORS so CORS is outermost)
     @app.middleware("http")
     async def request_performance_and_audit_middleware(request: Request, call_next):
-        """Measures request duration, attaches audit & security headers, and sanitizes unexpected 500s."""
+        """Measures request duration, tracks X-Request-ID, attaches security headers, and sanitizes 500s."""
+        raw_req_id = (request.headers.get("X-Request-ID") or "").strip()
+        req_id = raw_req_id if re.match(r"^[a-zA-Z0-9_\-\.]{6,64}$", raw_req_id) else str(uuid.uuid4())
+        ctx_token = request_id_ctx.set(req_id)
         start_time = time.perf_counter()
         try:
-            response = await call_next(request)
-        except Exception:
-            logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
-            response = _internal_error_response()
-        process_time_ms = (time.perf_counter() - start_time) * 1000.0
-        _attach_security_headers(response, process_time_ms)
-        rate_limit_headers = getattr(request.state, "rate_limit_headers", None)
-        if rate_limit_headers:
-            for header_name, header_val in rate_limit_headers.items():
-                response.headers.setdefault(header_name, header_val)
-        return response
+            try:
+                response = await call_next(request)
+            except Exception:
+                logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+                response = _internal_error_response()
+            process_time_ms = (time.perf_counter() - start_time) * 1000.0
+            response.headers["X-Request-ID"] = req_id
+            _attach_security_headers(response, process_time_ms, path=request.url.path)
+            rate_limit_headers = getattr(request.state, "rate_limit_headers", None)
+            if rate_limit_headers:
+                for header_name, header_val in rate_limit_headers.items():
+                    response.headers.setdefault(header_name, header_val)
+            logger.info(
+                "http_request method=%s path=%s status=%s duration_ms=%.2f",
+                request.method,
+                request.url.path,
+                response.status_code,
+                process_time_ms,
+            )
+            return response
+        finally:
+            request_id_ctx.reset(ctx_token)
 
     # 2. CORS Configuration (registered after HTTP middleware so it wraps all responses including 500s)
     if settings.CORS_ORIGINS:

@@ -6,6 +6,7 @@ import base64
 import json
 import logging
 import re
+import threading
 from typing import Any, Dict, Optional
 from fastapi import Header, HTTPException, status
 
@@ -45,14 +46,17 @@ except ImportError:
     HAS_FIREBASE = False
 
 _GOOGLE_AUTH_REQUEST: Any = None
+_GOOGLE_AUTH_LOCK = threading.Lock()
 
 
 def _get_google_auth_request() -> Any:
     """Returns a cached google.auth.transport.requests.Request backed by a pooled Session."""
     global _GOOGLE_AUTH_REQUEST
     if _GOOGLE_AUTH_REQUEST is None and google_auth_requests is not None:
-        session = _requests.Session() if _requests is not None else None
-        _GOOGLE_AUTH_REQUEST = google_auth_requests.Request(session=session)
+        with _GOOGLE_AUTH_LOCK:
+            if _GOOGLE_AUTH_REQUEST is None:
+                session = _requests.Session() if _requests is not None else None
+                _GOOGLE_AUTH_REQUEST = google_auth_requests.Request(session=session)
     return _GOOGLE_AUTH_REQUEST
 
 
@@ -117,18 +121,20 @@ def _extract_firebase_uid(token: str) -> Optional[str]:
             return None
 
     # 2. Standalone cryptographic verification via Google public certs (works even without firebase-admin)
+    env_name = getattr(settings, "ENVIRONMENT", "development").lower()
+    is_local_dev = env_name in {"development", "dev", "local", "test"}
+
     if HAS_GOOGLE_AUTH and google_id_token is not None and settings.FIREBASE_PROJECT_ID:
         try:
             return _verify_with_google_public_certs(token)
         except Exception as pub_exc:
-            # In production reject immediately; in local/test dev allow unsigned test tokens only if below allows
             logger.warning(f"Firebase public-cert verification failed: {pub_exc}")
-            if getattr(settings, "ENVIRONMENT", "development").lower() == "production":
+            if not is_local_dev:
                 return None
 
-    # 3. Never trust unverified JWT payloads in production
-    if getattr(settings, "ENVIRONMENT", "development").lower() == "production":
-        logger.warning("Rejecting unverified JWT token in production environment")
+    # 3. Never trust unverified JWT payloads outside local development/test
+    if not is_local_dev:
+        logger.warning("Rejecting unverified JWT token in %s environment", env_name)
         return None
 
     # 4. Development/test fallback: decode unsigned test JWTs only in non-production mode
@@ -188,6 +194,12 @@ def get_current_session(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    # Outside local dev/test, isolate unverified X-Session-ID / opaque tokens into an
+    # anonymous namespace so callers can never spoof a verified Firebase UID.
+    env_name = getattr(settings, "ENVIRONMENT", "development").lower()
+    if env_name not in {"development", "dev", "local", "test"}:
+        return f"anon:{token}"
+
     return token
 
 
@@ -195,10 +207,16 @@ def _assert_session_ownership(
     owner_session_id: Optional[str],
     caller_session_id: Optional[str],
     detail: str,
+    allow_unassigned: bool = True,
 ) -> None:
     """Shared helper enforcing session isolation when a resource has an owning session."""
     if not owner_session_id:
-        return
+        if allow_unassigned:
+            return
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=detail,
+        )
 
     effective_session = caller_session_id or "default-session"
     if owner_session_id != effective_session:
@@ -214,6 +232,7 @@ def verify_analysis_ownership(analysis: Analysis, session_id: Optional[str]) -> 
         analysis.session_id,
         session_id,
         "Access denied: This scan analysis is private and belongs to another user session.",
+        allow_unassigned=(analysis.id == "demo-scan"),
     )
 
 
@@ -223,4 +242,5 @@ def verify_feedback_ownership(feedback_doc: Dict[str, Any], session_id: Optional
         feedback_doc.get("session_id"),
         session_id,
         "Access denied: This feedback entry belongs to another user session.",
+        allow_unassigned=False,
     )

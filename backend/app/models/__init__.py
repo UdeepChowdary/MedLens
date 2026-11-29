@@ -4,6 +4,8 @@ from .product import Product, Ingredient, ProductIngredient, IngredientAlias
 from .clinical import Source, ClinicalInformation, DrugInteraction
 from .analysis import Analysis, ExtractedEntityModel, AnalysisSource, ModelVersion
 from .reference import ExternalReferenceCache
+from .embedding import MonographEmbedding
+from .feedback import FeedbackRecord
 
 __all__ = [
     "Product",
@@ -18,4 +20,6 @@ __all__ = [
     "AnalysisSource",
     "ModelVersion",
     "ExternalReferenceCache",
+    "MonographEmbedding",
+    "FeedbackRecord",
 ]

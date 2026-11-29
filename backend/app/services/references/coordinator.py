@@ -44,12 +44,15 @@ class ReferenceCoordinator:
         if not clean_name:
             return {}
 
-        tasks = [
-            self._query_single_adapter(adapter, clean_name, use_cache=use_cache)
-            for adapter in self.adapters
-        ]
-
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        results = []
+        for adapter in self.adapters:
+            try:
+                # Serialize per-adapter lookup when sharing a single AsyncSession cache
+                # to prevent concurrent SQLAlchemy session operations.
+                res = await self._query_single_adapter(adapter, clean_name, use_cache=use_cache)
+                results.append(res)
+            except Exception as exc:
+                results.append(exc)
 
         merged: Dict[str, Optional[ReferenceData]] = {}
         for adapter, res in zip(self.adapters, results):

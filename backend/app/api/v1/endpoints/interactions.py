@@ -5,22 +5,25 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.rate_limit import rate_limit
 from app.database.session import get_db
 from app.repositories.interaction_repository import InteractionRepository
 from app.schemas.interaction import InteractionReport
 
 router = APIRouter()
+_read_rate_limit = Depends(rate_limit("read", "RATE_LIMIT_READ_PER_MINUTE"))
 
 
 class InteractionCheckRequest(BaseModel):
     """Request for interaction lookup by ingredient IDs."""
     ingredient_ids: List[str] = Field(
         min_length=2,
+        max_length=25,
         description="List of canonical ingredient IDs to check pairwise interactions for."
     )
 
 
-@router.post("/check", response_model=List[InteractionReport])
+@router.post("/check", response_model=List[InteractionReport], dependencies=[_read_rate_limit])
 async def check_interactions(
     payload: InteractionCheckRequest,
     db: AsyncSession = Depends(get_db),
