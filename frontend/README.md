@@ -53,18 +53,30 @@ frontend/
 │   ├── scanner/
 │   │   ├── UploadZone.tsx            # Drag-and-drop file upload & WebRTC camera stream capture
 │   │   └── ProcessingPulse.tsx       # Real-time multi-stage pipeline status visualization
-│   └── results/
-│       ├── ConfidenceGauge.tsx       # 4-axis calibrated confidence radar/gauge
-│       ├── IngredientCard.tsx        # Monospace chemical strength & salt breakdown card
-│       ├── SafetyBanner.tsx          # Boxed warnings & contraindication alerts
-│       └── AllergenAlert.tsx         # Cross-referenced patient allergy mismatch banner
-├── lib/
-│   ├── api.ts                        # Typed centralized HTTP client (analyses, search, comparison, verification)
-│   └── utils.ts                      # Formatting & CSS class merging utilities
-├── public/                           # Static assets, logos, and authentic blister packaging samples
-│   ├── samples/                      # 18 curated baseline Indian blister packaging samples
-│   └── icons/                        # Favicons and web app manifests
-├── package.json                      # Pinned dependencies (Next.js 16, React 19, Lenis)
+│   ├── components/
+│   │   ├── report/
+│   │   │   ├── ProductOverview.tsx   # Verified product summary & pill metadata
+│   │   │   ├── IngredientCard.tsx    # Chemical strength, salt breakdown & external citations
+│   │   │   ├── SafetyModule.tsx      # Boxed warnings, contraindications & adverse effects
+│   │   │   ├── ExcipientCollapse.tsx # Inactive excipient inspection panel
+│   │   │   ├── PersonalizedConsultation.tsx # Patient allergy & condition compatibility evaluation
+│   │   │   └── AIStreamingConsultant.tsx    # SSE chat, clinical tool agent & RAG monograph consultant
+│   │   ├── compare/
+│   │   │   └── InteractionCheckerPanel.tsx  # Multi-drug interaction & duplicate salt evaluator
+│   │   └── results/
+│   │       └── VoiceReadout.tsx      # Web Speech API localized audio readout
+│   ├── context/
+│   │   ├── AuthContext.tsx           # Firebase Authentication & Firestore profile hydration
+│   │   └── AccessibilityContext.tsx  # High-contrast, font size, dyslexia & reduced-motion controls
+│   ├── lib/
+│   │   ├── api.ts                    # Typed centralized HTTP client with AbortSignal & sessionStorage BYOK
+│   │   ├── firebase.ts               # Firebase Auth & Firestore app initialization
+│   │   ├── firebaseSync.ts           # Firestore cloud persistence for user allergies, conditions & meds
+│   │   └── medications.ts            # Client drug-class cross-reactivity & salt synonym helpers
+│   ├── public/                       # Static assets, logos, and authentic blister packaging samples
+│   │   ├── samples/                  # 18 curated baseline Indian blister packaging samples
+│   │   └── icons/                    # Favicons and PWA app icons
+│   ├── package.json                  # Pinned dependencies (Next.js 16, React 19, Tailwind CSS v4)
 ├── tsconfig.json                     # Strict TypeScript compiler options
 └── next.config.ts                    # Next.js configuration
 ```
@@ -77,6 +89,6 @@ frontend/
    - **Photo Packaging Scan:** Drag-and-drop or direct camera capture with client-side resolution validation.
    - **Manual Medicine Search (Fallback):** Instant search for damaged, crumpled, or half-consumed blister strips, with 1-click popular medicine selection pills (*Zerodol-SP, Telma 40, Augmentin 625 Duo, Dolo 650, Pan 40, Glycomet 500, Allegra 120, Montair-LC, Thyronorm 25*).
 2. **18-Sample Authentic Packaging Gallery:** Categorized demo samples (*Pain & Spasm, Heart & BP, Antibiotics, Diabetes & Thyroid, Cough & Allergy*) for zero-friction evaluation.
-3. **Bring Your Own Key (BYOK) Gemini AI:** Option to store a personal Google Gemini API key in `localStorage` for deep personalized clinical synthesis.
+3. **Bring Your Own Key (BYOK) Gemini AI:** Option to hold a personal Google Gemini API key strictly in ephemeral browser tab storage (`sessionStorage`) for personalized clinical synthesis, while signed-in allergies, conditions, and medications sync securely via Cloud Firestore.
 4. **Dynamic Safety & Contraindication Engine:** Automatically cross-checks extracted active salts against patient profile allergies and chronic conditions.
 5. **Deterministic Medicine Comparison:** Side-by-side active salt alignment, dosage deltas, and life-saving duplicate active ingredient warnings.

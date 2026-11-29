@@ -1,12 +1,15 @@
-// MedLens PWA Service Worker (v1.0.0)
-const CACHE_NAME = "medlens-cache-v1";
+// MedLens PWA Service Worker (build-stamped cache versioning)
+try {
+  importScripts("/sw-version.js");
+} catch {
+  // Fallback if sw-version.js is unavailable
+}
+
+const BUILD_ID = self.__MEDLENS_BUILD_HASH__ || "v2";
+const STATIC_CACHE = `medlens-static-${BUILD_ID}`;
 
 const PRECACHE_ASSETS = [
-  "/",
-  "/dashboard/scan",
-  "/dashboard/history",
-  "/dashboard/compare",
-  "/dashboard/profile",
+  "/offline",
   "/icon.svg",
   "/icons/icon-192x192.png",
   "/icons/icon-512x512.png",
@@ -14,25 +17,45 @@ const PRECACHE_ASSETS = [
   "/manifest.webmanifest",
 ];
 
-// Install: pre-cache application shell
+const IMMUTABLE_NEXT_STATIC_PREFIX = "/_next/static/";
+const PUBLIC_MEDIA_PREFIXES = ["/icons/", "/samples/"];
+const PUBLIC_ROOT_ASSETS = new Set([
+  "/hero-showcase.webp",
+  "/logo-dark.webp",
+  "/logo-light.webp",
+  "/icon.svg",
+  "/favicon.ico",
+  "/manifest.webmanifest",
+]);
+
+// Install: precache offline fallback & immutable brand icons only (never App Router HTML)
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
+    caches.open(STATIC_CACHE).then((cache) => {
       return cache.addAll(PRECACHE_ASSETS).catch((err) => {
         console.warn("[MedLens SW] Pre-caching warning:", err);
       });
     })
   );
-  self.skipWaiting();
+  if (!self.registration.active) {
+    self.skipWaiting();
+  }
 });
 
-// Activate: clean up outdated legacy caches
+// Allow client update banner to activate waiting service worker intentionally
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
+// Activate: purge outdated caches from prior builds
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((name) => {
-          if (name !== CACHE_NAME) {
+          if (name !== STATIC_CACHE) {
             return caches.delete(name);
           }
         })
@@ -42,60 +65,80 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Fetch: Network-first for navigation/HTML, Cache-first for static assets
+// Fetch: Network-only for App Router HTML/RSC, Cache-first strictly for /_next/static/
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  // Bypass non-GET requests and external/backend API calls
-  if (request.method !== "GET" || url.pathname.startsWith("/api/")) {
+  // Bypass non-GET requests, cross-origin requests, and API routes
+  if (
+    request.method !== "GET" ||
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith("/api/") ||
+    url.pathname === "/sw.js" ||
+    url.pathname === "/sw-version.js"
+  ) {
     return;
   }
 
-  // HTML Page Navigation: Network-first with offline cache fallback
-  if (request.mode === "navigate" || request.headers.get("accept")?.includes("text/html")) {
+  // App Router HTML & RSC Flight payloads: Network-only (prevents ChunkLoadError & stale PHI)
+  const isNavigation =
+    request.mode === "navigate" ||
+    request.headers.get("accept")?.includes("text/html") ||
+    url.searchParams.has("_rsc");
+
+  if (isNavigation) {
+    if (request.mode === "navigate") {
+      event.respondWith(
+        fetch(request).catch(async () => {
+          const offlineFallback = await caches.match("/offline");
+          if (offlineFallback) return offlineFallback;
+          return new Response(
+            "<!doctype html><html><body><h1>Offline</h1><p>Reconnect to continue using MedLens.</p></body></html>",
+            { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } }
+          );
+        })
+      );
+    }
+    return;
+  }
+
+  // Immutable content-hashed Next.js static chunks: Cache-first
+  if (url.pathname.startsWith(IMMUTABLE_NEXT_STATIC_PREFIX)) {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
           if (response && response.status === 200) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy));
           }
           return response;
-        })
-        .catch(async () => {
-          const cached = await caches.match(request);
-          if (cached) return cached;
-          const fallback = await caches.match("/dashboard/scan");
-          if (fallback) return fallback;
-          return caches.match("/");
-        })
+        });
+      })
     );
     return;
   }
 
-  // Static Assets (Scripts, Styles, Fonts, Images): Cache-first with network revalidation
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) {
-        // Asynchronously update cache in background
-        fetch(request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200 && url.origin === self.location.origin) {
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, networkResponse));
-            }
-          })
-          .catch(() => {});
-        return cached;
-      }
+  // Static public media/icons: Stale-while-revalidate
+  const isPublicAsset =
+    PUBLIC_ROOT_ASSETS.has(url.pathname) ||
+    PUBLIC_MEDIA_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
 
-      return fetch(request).then((response) => {
-        if (response && response.status === 200 && url.origin === self.location.origin) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-        }
-        return response;
-      });
-    })
-  );
+  if (isPublicAsset) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        const networkFetch = fetch(request)
+          .then((response) => {
+            if (response && response.status === 200) {
+              const copy = response.clone();
+              caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          })
+          .catch(() => cached || Response.error());
+        return cached || networkFetch;
+      })
+    );
+  }
 });

@@ -9,6 +9,7 @@ import {
   RetrievedChunk,
   getStoredGeminiApiKey,
 } from "@/lib/api";
+import { detectAutoPipeline } from "@/lib/consultantRouting";
 
 interface AIStreamingConsultantProps {
   productName: string;
@@ -25,23 +26,6 @@ interface SourceRef {
 }
 
 type ConsultantMode = "auto" | "tools" | "rag" | "stream";
-
-function detectAutoPipeline(query: string): "tools" | "rag" | "stream" {
-  const qLower = query.toLowerCase();
-  const isDietaryTiming = /\bwith\s+(?:a\s+)?(?:food|milk|water|meals?|breakfast|lunch|dinner|tea|coffee|juice|empty stomach)\b/.test(qLower);
-
-  const hasExplicitToolCue =
-    /\b(?:interact\w*|combin\w*|together|concurrent\w*|alongside|allergy|allergies|boxed\s+warning|duplicate)\b/.test(qLower) ||
-    (!isDietaryTiming && /\b(?:take|mix|use)\b[\s\S]*\bwith\b/.test(qLower));
-
-  if (hasExplicitToolCue) return "tools";
-
-  if (/\b(?:mechanism|pharmacopeia|toxicity|pregnancy|monograph|overdose|antidote|contraindicat\w*)\b/.test(qLower)) {
-    return "rag";
-  }
-
-  return "stream";
-}
 
 export default function AIStreamingConsultant({
   productName,
@@ -98,6 +82,12 @@ export default function AIStreamingConsultant({
     const targetPipeline = mode === "auto" ? detectAutoPipeline(activeQuery) : mode;
 
     if (targetPipeline === "tools") {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       setIsLoading(true);
       setAnswerText("");
       try {
@@ -107,10 +97,11 @@ export default function AIStreamingConsultant({
           user_allergies: userAllergies,
           user_conditions: userConditions,
           gemini_api_key: userKey,
-        });
+        }, controller.signal);
 
+        if (controller.signal.aborted) return;
         if (apiErr) {
-          setError(apiErr.message);
+          if (apiErr.error_code !== "ERR_ABORTED") setError(apiErr.message);
         } else if (data) {
           setAnswerText(data.answer);
           const refs: SourceRef[] = (data.tool_calls || [])
@@ -122,14 +113,22 @@ export default function AIStreamingConsultant({
           setSources(refs);
         }
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Could not complete your question right now.");
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : "Could not complete your question right now.");
+        }
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
       return;
     }
 
     if (targetPipeline === "rag") {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       setIsLoading(true);
       setAnswerText("");
       try {
@@ -137,10 +136,11 @@ export default function AIStreamingConsultant({
           query: activeQuery,
           top_k: 3,
           gemini_api_key: userKey,
-        });
+        }, controller.signal);
 
+        if (controller.signal.aborted) return;
         if (apiErr) {
-          setError(apiErr.message);
+          if (apiErr.error_code !== "ERR_ABORTED") setError(apiErr.message);
         } else if (data) {
           setAnswerText(data.answer);
           const refs: SourceRef[] = (data.retrieved_chunks || []).map((c: RetrievedChunk) => ({
@@ -151,9 +151,11 @@ export default function AIStreamingConsultant({
           setSources(refs);
         }
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Could not retrieve monograph details.");
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : "Could not retrieve monograph details.");
+        }
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
       return;
     }

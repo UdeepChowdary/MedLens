@@ -4,11 +4,12 @@ import React, { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Logo } from "@/components/Logo";
 import { useAuth } from "@/context/AuthContext";
+import { sanitizeRedirectPath } from "@/lib/api";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTarget = searchParams.get("redirect") || "/dashboard";
+  const redirectTarget = sanitizeRedirectPath(searchParams.get("redirect"));
 
   const { user, loading, signInWithGoogle, signInWithEmail, signUpWithEmail, isFirebaseReady } = useAuth();
 

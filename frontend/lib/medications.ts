@@ -211,7 +211,7 @@ const ALLERGY_CLASS_SYNONYMS: { trigger: string[]; targets: string[]; label: str
   },
   {
     trigger: ["sulfa", "sulfonamide"],
-    targets: ["sulfa", "sulfamethoxazole", "sulfasalazine"],
+    targets: ["sulfa", "sulfamethoxazole", "sulfasalazine", "glimepiride", "gliclazide", "furosemide", "hydrochlorothiazide", "celecoxib"],
     label: "Sulfonamide class",
   },
 ];

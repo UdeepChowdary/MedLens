@@ -8,14 +8,15 @@ interface LogoProps {
 }
 
 export const Logo = ({ dark = false, height = 44, href = "/" }: LogoProps) => {
-  const scaledHeight = height * 1.3;
+  const scaledHeight = Math.round(height * 1.3);
+  const scaledWidth = scaledHeight * 3;
 
   const content = (
-    <Image 
-      src={dark ? "/image.png" : "/logo.png"} 
-      alt="MedLens Logo" 
-      width={scaledHeight * 3.5} 
-      height={scaledHeight} 
+    <Image
+      src={dark ? "/logo-dark.webp" : "/logo-light.webp"}
+      alt="MedLens Logo"
+      width={scaledWidth}
+      height={scaledHeight}
       style={{ height: `${scaledHeight}px`, width: "auto" }}
       priority
     />

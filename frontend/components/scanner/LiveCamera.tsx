@@ -139,7 +139,11 @@ export default function LiveCamera({ onCapture, onClose }: LiveCameraProps) {
             border: "none",
             cursor: "pointer",
             color: "var(--text-secondary)",
-            padding: "6px",
+            minWidth: "44px",
+            minHeight: "44px",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
             borderRadius: "6px",
           }}
         >

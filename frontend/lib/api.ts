@@ -244,10 +244,31 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
+export function sanitizeRedirectPath(raw: string | null, fallback = "/dashboard"): string {
+  if (!raw) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+function isClientOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+const OFFLINE_ERROR: ApiError = {
+  error_code: "ERR_OFFLINE",
+  message: "You are offline. Reconnect to the internet to analyze medicines or manage your records.",
+};
+
 async function request<T>(
   path: string,
   options?: RequestInit
 ): Promise<{ data: T | null; error: ApiError | null }> {
+  if (isClientOffline()) {
+    return { data: null, error: OFFLINE_ERROR };
+  }
   try {
     const authHeaders = await getAuthHeaders();
     const res = await fetch(`${API_BASE}${path}`, {
@@ -282,7 +303,19 @@ async function request<T>(
 
     const data = JSON.parse(text);
     return { data: data as T, error: null };
-  } catch {
+  } catch (err: unknown) {
+    if ((err instanceof DOMException && err.name === "AbortError") || options?.signal?.aborted) {
+      return {
+        data: null,
+        error: {
+          error_code: "ERR_ABORTED",
+          message: "Request was cancelled.",
+        },
+      };
+    }
+    if (isClientOffline()) {
+      return { data: null, error: OFFLINE_ERROR };
+    }
     return {
       data: null,
       error: {
@@ -297,52 +330,81 @@ async function request<T>(
 
 /** Upload a medicine packaging image and receive a tracking ID. */
 export async function uploadAnalysis(
-  file: File
+  file: File,
+  signal?: AbortSignal,
+  options?: { asyncMode?: boolean }
 ): Promise<{ data: AnalysisCreateResponse | null; error: ApiError | null }> {
+  if (isClientOffline()) {
+    return { data: null, error: OFFLINE_ERROR };
+  }
   const formData = new FormData();
   formData.append("file", file);
+  const query = options?.asyncMode ? "?async_mode=true" : "";
+  const uploadUrl = `${API_BASE}/analyses${query}`;
+
+  const parseErrorResponse = async (res: Response): Promise<ApiError> => {
+    const rawErr = await res.json().catch(() => ({ error_code: "ERR_UPLOAD", message: res.statusText }));
+    return {
+      error_code: rawErr.error_code ?? "ERR_UPLOAD",
+      message:
+        rawErr.message ??
+        (typeof rawErr.detail === "string" ? rawErr.detail : res.statusText || "Upload failed"),
+      details: rawErr.details,
+    };
+  };
 
   try {
     const authHeaders = await getAuthHeaders();
-    const res = await fetch(`${API_BASE}/analyses`, {
+    const res = await fetch(uploadUrl, {
       method: "POST",
       body: formData,
       headers: {
         ...authHeaders,
       },
-      // Do NOT set Content-Type header for multipart; browser sets it with boundary
+      signal,
     });
 
     if (!res.ok) {
-      const rawErr = await res.json().catch(() => ({ error_code: "ERR_UPLOAD", message: res.statusText }));
-      const err: ApiError = {
-        error_code: rawErr.error_code ?? "ERR_UPLOAD",
-        message:
-          rawErr.message ??
-          (typeof rawErr.detail === "string" ? rawErr.detail : res.statusText || "Upload failed"),
-        details: rawErr.details,
-      };
-      return { data: null, error: err };
+      return { data: null, error: await parseErrorResponse(res) };
     }
 
     const data = await res.json();
     return { data: data as AnalysisCreateResponse, error: null };
-  } catch {
+  } catch (err: unknown) {
+    if ((err instanceof DOMException && err.name === "AbortError") || signal?.aborted) {
+      return {
+        data: null,
+        error: { error_code: "ERR_ABORTED", message: "Upload cancelled." },
+      };
+    }
+    if (isClientOffline()) {
+      return { data: null, error: OFFLINE_ERROR };
+    }
     // Retry once if free-tier Render is waking up from sleep
     try {
       await new Promise((resolve) => setTimeout(resolve, 2000));
+      if (signal?.aborted) {
+        return { data: null, error: { error_code: "ERR_ABORTED", message: "Upload cancelled." } };
+      }
       const authHeaders = await getAuthHeaders();
-      const retryRes = await fetch(`${API_BASE}/analyses`, {
+      const retryRes = await fetch(uploadUrl, {
         method: "POST",
         body: formData,
         headers: { ...authHeaders },
+        signal,
       });
       if (retryRes.ok) {
         const retryData = await retryRes.json();
         return { data: retryData as AnalysisCreateResponse, error: null };
       }
-    } catch {
-      // Fall through to explanatory error message
+      return { data: null, error: await parseErrorResponse(retryRes) };
+    } catch (retryErr: unknown) {
+      if ((retryErr instanceof DOMException && retryErr.name === "AbortError") || signal?.aborted) {
+        return { data: null, error: { error_code: "ERR_ABORTED", message: "Upload cancelled." } };
+      }
+      if (isClientOffline()) {
+        return { data: null, error: OFFLINE_ERROR };
+      }
     }
 
     return {
@@ -358,19 +420,22 @@ export async function uploadAnalysis(
 
 /** Analyze medicine directly by typed brand or generic salt name (multimodal fallback). */
 export async function createTextAnalysis(
-  query: string
+  query: string,
+  signal?: AbortSignal
 ): Promise<{ data: AnalysisCreateResponse | null; error: ApiError | null }> {
   return request<AnalysisCreateResponse>("/analyses/text", {
     method: "POST",
     body: JSON.stringify({ query }),
+    signal,
   });
 }
 
 /** Retrieve a completed analysis report by ID. */
 export async function getAnalysis(
-  analysisId: string
+  analysisId: string,
+  signal?: AbortSignal
 ): Promise<{ data: AnalysisResponse | null; error: ApiError | null }> {
-  return request<AnalysisResponse>(`/analyses/${analysisId}`);
+  return request<AnalysisResponse>(`/analyses/${analysisId}`, { signal });
 }
 
 /** Poll analysis status (for real-time pipeline progress). */
@@ -406,9 +471,164 @@ export async function pollAnalysis(
 
 /** Get list of historical scans. */
 export async function getAnalyses(
-  limit = 50
+  limit = 50,
+  signal?: AbortSignal
 ): Promise<{ data: AnalysisSummary[] | null; error: ApiError | null }> {
-  return request<AnalysisSummary[]>(`/analyses?limit=${limit}`);
+  return request<AnalysisSummary[]>(`/analyses?limit=${limit}`, { signal });
+}
+
+export interface AnalysisJobStatus {
+  analysis_id: string;
+  status: string;
+  stage: string;
+  progress_pct: number;
+  message?: string;
+  error_detail?: string | null;
+}
+
+const TERMINAL_ANALYSIS_STATES = new Set([
+  "completed",
+  "failed",
+  "verified",
+  "partially_verified",
+  "needs_confirmation",
+  "unable_to_verify",
+]);
+
+export function isTerminalAnalysisStage(stageOrStatus?: string | null): boolean {
+  if (!stageOrStatus) return false;
+  return TERMINAL_ANALYSIS_STATES.has(stageOrStatus.toLowerCase());
+}
+
+/** Retrieve real-time stage status for an async scan job. */
+export async function getAnalysisStatus(
+  analysisId: string,
+  signal?: AbortSignal
+): Promise<{ data: AnalysisJobStatus | null; error: ApiError | null }> {
+  return request<AnalysisJobStatus>(`/analyses/${encodeURIComponent(analysisId)}/status`, {
+    signal,
+  });
+}
+
+/**
+ * Subscribe to real-time SSE pipeline telemetry (`GET /analyses/{id}/stream`),
+ * automatically falling back to `/status` polling if SSE is interrupted.
+ */
+export async function streamAnalysisProgress(
+  analysisId: string,
+  onProgress: (event: AnalysisJobStatus) => void,
+  onError: (err: ApiError) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  if (isClientOffline()) {
+    onError(OFFLINE_ERROR);
+    return;
+  }
+
+  let reachedTerminal = false;
+
+  const pollUntilTerminal = async () => {
+    const maxAttempts = 90;
+    for (let i = 0; i < maxAttempts; i++) {
+      if (signal?.aborted) return;
+      const { data, error } = await getAnalysisStatus(analysisId, signal);
+      if (signal?.aborted) return;
+      if (error) {
+        if (error.error_code !== "ERR_ABORTED") onError(error);
+        return;
+      }
+      if (data) {
+        onProgress(data);
+        if (isTerminalAnalysisStage(data.stage) || isTerminalAnalysisStage(data.status)) {
+          reachedTerminal = true;
+          return;
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    }
+    if (!signal?.aborted && !reachedTerminal) {
+      onError({
+        error_code: "ERR_TIMEOUT",
+        message: "Analysis timed out while waiting for verification stages to complete.",
+      });
+    }
+  };
+
+  try {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(`${API_BASE}/analyses/${encodeURIComponent(analysisId)}/stream`, {
+      method: "GET",
+      headers: {
+        Accept: "text/event-stream",
+        ...authHeaders,
+      },
+      signal,
+    });
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        const rawErr = await res.json().catch(() => ({ error_code: "ERR_STATUS", message: res.statusText }));
+        onError({
+          error_code: rawErr.error_code ?? "ERR_STATUS",
+          message:
+            rawErr.message ??
+            (typeof rawErr.detail === "string" ? rawErr.detail : res.statusText || "Unable to stream status."),
+        });
+        return;
+      }
+      await pollUntilTerminal();
+      return;
+    }
+
+    if (!res.body) {
+      await pollUntilTerminal();
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop() ?? "";
+
+      for (const frame of frames) {
+        for (const rawLine of frame.split("\n")) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const jsonText = line.slice(5).trim();
+          if (!jsonText) continue;
+          try {
+            const payload = JSON.parse(jsonText) as AnalysisJobStatus;
+            onProgress(payload);
+            if (isTerminalAnalysisStage(payload.stage) || isTerminalAnalysisStage(payload.status)) {
+              reachedTerminal = true;
+              return;
+            }
+          } catch {
+            // Ignore partial or heartbeat SSE lines
+          }
+        }
+      }
+    }
+
+    if (!reachedTerminal && !signal?.aborted) {
+      await pollUntilTerminal();
+    }
+  } catch (err: unknown) {
+    if ((err instanceof DOMException && err.name === "AbortError") || signal?.aborted) {
+      return;
+    }
+    if (isClientOffline()) {
+      onError(OFFLINE_ERROR);
+      return;
+    }
+    await pollUntilTerminal();
+  }
 }
 
 /** Delete a historical scan record owned by the current session. */
@@ -416,6 +636,21 @@ export async function deleteAnalysis(
   analysisId: string
 ): Promise<{ data: boolean | null; error: ApiError | null }> {
   return request<boolean>(`/analyses/${encodeURIComponent(analysisId)}`, {
+    method: "DELETE",
+  });
+}
+
+export interface AccountDataDeleteResponse {
+  deleted_analyses: number;
+  deleted_feedback: number;
+}
+
+/** Permanently delete all backend scan analyses and feedback owned by the current session. */
+export async function deleteAllUserData(): Promise<{
+  data: AccountDataDeleteResponse | null;
+  error: ApiError | null;
+}> {
+  return request<AccountDataDeleteResponse>("/account/data", {
     method: "DELETE",
   });
 }
@@ -437,28 +672,32 @@ export async function getProduct(
 /** Compare two products deterministically. */
 export async function compareProducts(
   productIdA: string,
-  productIdB: string
+  productIdB: string,
+  signal?: AbortSignal
 ): Promise<{ data: ComparisonResponse | null; error: ApiError | null }> {
   return request<ComparisonResponse>(`/comparisons`, {
     method: "POST",
     body: JSON.stringify({ product_id_a: productIdA, product_id_b: productIdB }),
+    signal,
   });
 }
 
 /** Check interactions between ingredients. */
 export async function checkInteractions(
-  ingredientIds: string[]
+  ingredientIds: string[],
+  signal?: AbortSignal
 ): Promise<{ data: InteractionRecord[] | null; error: ApiError | null }> {
   return request<InteractionRecord[]>(`/interactions/check`, {
     method: "POST",
     body: JSON.stringify({ ingredient_ids: ingredientIds }),
+    signal,
   });
 }
 
 /** Health check. */
 export async function checkHealth(): Promise<boolean> {
   const { data } = await request<{ status: string }>(`/health`);
-  return data?.status === "ok";
+  return data?.status === "healthy" || data?.status === "ok";
 }
 
 // ─── Personalization & BYOK Gemini API ─────────────────────────────────────────
@@ -613,6 +852,10 @@ export async function streamChat(
   onError: (err: string) => void,
   signal?: AbortSignal
 ): Promise<void> {
+  if (isClientOffline()) {
+    onError(OFFLINE_ERROR.message);
+    return;
+  }
   try {
     const authHeaders = await getAuthHeaders();
     const response = await fetch(`${API_BASE}/personalize/chat/stream`, {
@@ -703,11 +946,13 @@ export interface AgentQueryResponse {
  * (Kalvium Placement Milestone Week 3: Function Calling / Tool Use)
  */
 export async function queryClinicalAgent(
-  payload: AgentQueryPayload
+  payload: AgentQueryPayload,
+  signal?: AbortSignal
 ): Promise<{ data: AgentQueryResponse | null; error: ApiError | null }> {
   return request<AgentQueryResponse>("/personalize/agent/query", {
     method: "POST",
     body: JSON.stringify(payload),
+    signal,
   });
 }
 
@@ -717,6 +962,7 @@ export interface RetrievedChunk {
   chunk_id: string;
   medicine_name: string;
   source_name: string;
+  source_url?: string;
   jurisdiction: string;
   section: string;
   text: string;
@@ -741,10 +987,12 @@ export interface RAGQueryResponse {
  * (Kalvium Placement Milestone Week 4: RAG Vector Embeddings & Retrieval)
  */
 export async function queryRAG(
-  payload: RAGQueryPayload
+  payload: RAGQueryPayload,
+  signal?: AbortSignal
 ): Promise<{ data: RAGQueryResponse | null; error: ApiError | null }> {
   return request<RAGQueryResponse>("/personalize/rag/query", {
     method: "POST",
     body: JSON.stringify(payload),
+    signal,
   });
 }

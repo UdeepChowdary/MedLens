@@ -4,8 +4,10 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { IcoScan, IcoArrow } from "@/components/Icons";
 import { getAnalyses, deleteAnalysis, AnalysisSummary } from "@/lib/api";
+import { useOnlineStatus } from "@/lib/useOnlineStatus";
 
 export default function HistoryPage() {
+  const isOnline = useOnlineStatus();
   const [scans, setScans] = useState<AnalysisSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -14,12 +16,13 @@ export default function HistoryPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const fetchHistory = useCallback(async () => {
+  const fetchHistory = useCallback(async (signal?: AbortSignal) => {
     setIsLoading(true);
     setErrorMessage(null);
-    const { data, error } = await getAnalyses(50);
+    const { data, error } = await getAnalyses(50, signal);
+    if (signal?.aborted) return;
     if (error) {
-      setErrorMessage(error.message);
+      if (error.error_code !== "ERR_ABORTED") setErrorMessage(error.message);
     } else if (data) {
       setScans(data);
     }
@@ -27,10 +30,14 @@ export default function HistoryPage() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      void fetchHistory();
+      void fetchHistory(controller.signal);
     }, 0);
-    return () => clearTimeout(timer);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [fetchHistory]);
 
   const handleDeleteScan = async (analysisId: string) => {
@@ -117,6 +124,24 @@ export default function HistoryPage() {
           }}
         />
       </div>
+
+      {!isOnline && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: "20px",
+            padding: "12px 16px",
+            backgroundColor: "var(--surface-amber)",
+            border: "1px solid var(--border-amber)",
+            borderRadius: "10px",
+            color: "var(--amber)",
+            fontSize: "13.5px",
+            fontWeight: 600,
+          }}
+        >
+          You are offline. Reconnect to sync or delete scan records.
+        </div>
+      )}
 
       {errorMessage && (
         <div
@@ -269,7 +294,6 @@ export default function HistoryPage() {
                   borderBottom: i !== filteredScans.length - 1 ? "1px solid var(--border)" : "none",
                   transition: "background-color 0.15s ease",
                 }}
-                className="hover:bg-slate-50/60"
               >
                 <Link
                   href={`/dashboard/results/${item.analysis_id}`}
@@ -356,7 +380,7 @@ export default function HistoryPage() {
                     <>
                       <button
                         type="button"
-                        disabled={isDeleting}
+                        disabled={!isOnline || isDeleting}
                         aria-label={`Confirm delete scan for ${item.detected_name}`}
                         onClick={(e) => {
                           e.preventDefault();
@@ -364,15 +388,17 @@ export default function HistoryPage() {
                           void handleDeleteScan(item.analysis_id);
                         }}
                         style={{
-                          padding: "6px 12px",
-                          fontSize: "12px",
+                          padding: "8px 14px",
+                          minHeight: "44px",
+                          minWidth: "44px",
+                          fontSize: "12.5px",
                           fontWeight: 600,
-                          borderRadius: "6px",
+                          borderRadius: "8px",
                           border: "1px solid #dc2626",
                           backgroundColor: "#dc2626",
                           color: "#ffffff",
-                          cursor: isDeleting ? "not-allowed" : "pointer",
-                          opacity: isDeleting ? 0.65 : 1,
+                          cursor: !isOnline || isDeleting ? "not-allowed" : "pointer",
+                          opacity: !isOnline || isDeleting ? 0.6 : 1,
                         }}
                       >
                         {isDeleting ? "Deleting..." : "Confirm"}
@@ -387,10 +413,12 @@ export default function HistoryPage() {
                           setConfirmDeleteId(null);
                         }}
                         style={{
-                          padding: "6px 10px",
-                          fontSize: "12px",
+                          padding: "8px 14px",
+                          minHeight: "44px",
+                          minWidth: "44px",
+                          fontSize: "12.5px",
                           fontWeight: 600,
-                          borderRadius: "6px",
+                          borderRadius: "8px",
                           border: "1px solid var(--border)",
                           backgroundColor: "transparent",
                           color: "var(--text-secondary)",
@@ -403,7 +431,7 @@ export default function HistoryPage() {
                   ) : (
                     <button
                       type="button"
-                      disabled={deletingId !== null}
+                      disabled={!isOnline || deletingId !== null}
                       aria-label={`Delete scan for ${item.detected_name}`}
                       onClick={(e) => {
                         e.preventDefault();
@@ -412,14 +440,17 @@ export default function HistoryPage() {
                         setConfirmDeleteId(item.analysis_id);
                       }}
                       style={{
-                        padding: "6px 10px",
-                        fontSize: "12px",
+                        padding: "8px 14px",
+                        minHeight: "44px",
+                        minWidth: "44px",
+                        fontSize: "12.5px",
                         fontWeight: 600,
-                        borderRadius: "6px",
+                        borderRadius: "8px",
                         border: "1px solid var(--border)",
                         backgroundColor: "transparent",
                         color: "var(--text-secondary)",
-                        cursor: deletingId !== null ? "not-allowed" : "pointer",
+                        cursor: !isOnline || deletingId !== null ? "not-allowed" : "pointer",
+                        opacity: !isOnline ? 0.5 : 1,
                       }}
                     >
                       Delete

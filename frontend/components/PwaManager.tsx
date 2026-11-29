@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -16,12 +16,40 @@ export default function PwaManager() {
   const [isDismissed, setIsDismissed] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const [showOnlineToast, setShowOnlineToast] = useState(false);
+  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
+  const isRefreshingRef = useRef(false);
 
   useEffect(() => {
+    let registration: ServiceWorkerRegistration | undefined;
+
+    const handleControllerChange = () => {
+      if (isRefreshingRef.current) {
+        window.location.reload();
+      }
+    };
+
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch((err) => {
-        console.warn("[MedLens PWA] Service Worker registration failed:", err);
-      });
+      navigator.serviceWorker.addEventListener("controllerchange", handleControllerChange);
+      navigator.serviceWorker
+        .register("/sw.js")
+        .then((reg) => {
+          registration = reg;
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            setWaitingWorker(reg.waiting);
+          }
+          reg.addEventListener("updatefound", () => {
+            const nextWorker = reg.installing;
+            if (!nextWorker) return;
+            nextWorker.addEventListener("statechange", () => {
+              if (nextWorker.state === "installed" && navigator.serviceWorker.controller) {
+                setWaitingWorker(nextWorker);
+              }
+            });
+          });
+        })
+        .catch((err) => {
+          console.warn("[MedLens PWA] Service Worker registration failed:", err);
+        });
     }
 
     const initTimer = setTimeout(() => {
@@ -56,6 +84,7 @@ export default function PwaManager() {
       setIsOffline(false);
       setShowOnlineToast(true);
       setTimeout(() => setShowOnlineToast(false), 3500);
+      void registration?.update();
     };
     const handleOffline = () => {
       setIsOffline(true);
@@ -70,8 +99,17 @@ export default function PwaManager() {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("controllerchange", handleControllerChange);
+      }
     };
   }, []);
+
+  const handleApplyUpdate = () => {
+    if (!waitingWorker) return;
+    isRefreshingRef.current = true;
+    waitingWorker.postMessage({ type: "SKIP_WAITING" });
+  };
 
   const handleInstallClick = async () => {
     if (isIos || !deferredPrompt) {
@@ -149,16 +187,58 @@ export default function PwaManager() {
         </div>
       )}
 
-      {/* Floating PWA Install Banner (stacked cleanly above bottom-right Accessibility FAB) */}
+      {waitingWorker && (
+        <div
+          role="status"
+          className="print-hide"
+          style={{
+            position: "fixed",
+            top: isOffline || showOnlineToast ? "56px" : "12px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 9999,
+            backgroundColor: "var(--blue)",
+            color: "#ffffff",
+            padding: "8px 14px",
+            borderRadius: "24px",
+            fontSize: "13px",
+            fontWeight: 600,
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+            boxShadow: "0 10px 25px rgba(0,0,0,0.2)",
+          }}
+        >
+          <span>New MedLens update ready.</span>
+          <button
+            type="button"
+            onClick={handleApplyUpdate}
+            style={{
+              backgroundColor: "#ffffff",
+              color: "var(--blue)",
+              border: "none",
+              borderRadius: "14px",
+              padding: "4px 10px",
+              fontSize: "12px",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Reload
+          </button>
+        </div>
+      )}
+
+      {/* Floating PWA Install Banner (stacked at bottom-left, below accessibility dialog backdrop) */}
       {canShowPrompt && (
         <aside
           aria-label="Install MedLens application"
           className="print-hide"
           style={{
             position: "fixed",
-            bottom: "80px",
-            right: "20px",
-            zIndex: 9990,
+            bottom: "20px",
+            left: "20px",
+            zIndex: 9975,
             maxWidth: "360px",
             width: "calc(100vw - 40px)",
             backgroundColor: "var(--card-bg)",
@@ -227,7 +307,11 @@ export default function PwaManager() {
                 border: "none",
                 color: "var(--text-muted)",
                 cursor: "pointer",
-                padding: "4px",
+                minWidth: "44px",
+                minHeight: "44px",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
                 fontSize: "16px",
                 lineHeight: "1",
               }}

@@ -10,18 +10,22 @@ export default function DashboardOverviewPage() {
   const { user } = useAuth();
   const [recentScans, setRecentScans] = useState<AnalysisSummary[]>([]);
   const [isLoadingScans, setIsLoadingScans] = useState(true);
+  const [scansError, setScansError] = useState<string | null>(null);
 
   useEffect(() => {
-    let isMounted = true;
-    getAnalyses(4).then(({ data }) => {
-      if (!isMounted) return;
-      if (data && data.length > 0) {
+    const controller = new AbortController();
+    getAnalyses(4, controller.signal).then(({ data, error }) => {
+      if (controller.signal.aborted) return;
+      if (error && error.error_code !== "ERR_ABORTED") {
+        setScansError(error.message || "Could not load recent scan history.");
+      } else if (data && data.length > 0) {
         setRecentScans(data);
+        setScansError(null);
       }
       setIsLoadingScans(false);
     });
     return () => {
-      isMounted = false;
+      controller.abort();
     };
   }, []);
 
@@ -152,6 +156,15 @@ export default function DashboardOverviewPage() {
         {isLoadingScans ? (
           <div style={{ padding: "36px", textAlign: "center", color: "var(--text-secondary)", fontSize: "14px" }}>
             Loading recent analyses...
+          </div>
+        ) : scansError ? (
+          <div role="alert" style={{ padding: "28px 24px", textAlign: "center" }}>
+            <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--red)", marginBottom: "8px" }}>
+              {scansError}
+            </p>
+            <Link href="/dashboard/scan" className="btn-primary" style={{ padding: "9px 18px", fontSize: "13px", textDecoration: "none" }}>
+              Open Scanner
+            </Link>
           </div>
         ) : recentScans.length > 0 ? (
           recentScans.map((item, i) => (

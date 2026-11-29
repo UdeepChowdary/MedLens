@@ -16,6 +16,7 @@ export default function AccessibilityToolbar() {
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
 
   const {
@@ -49,6 +50,22 @@ export default function AccessibilityToolbar() {
       }
       if (e.key === "Escape" && isOpen) {
         setIsOpen(false);
+      }
+      if (e.key === "Tab" && isOpen && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -140,6 +157,7 @@ export default function AccessibilityToolbar() {
           />
 
           <div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="a11y-title"
@@ -188,7 +206,11 @@ export default function AccessibilityToolbar() {
                   borderRadius: "6px",
                   color: "var(--text-secondary)",
                   cursor: "pointer",
-                  padding: "6px 8px",
+                  minWidth: "44px",
+                  minHeight: "44px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                   fontSize: "16px",
                   lineHeight: 1,
                 }}

@@ -13,8 +13,15 @@ export const Navbar = () => {
 
   useEffect(() => {
     const fn = () => setScrolled(window.scrollY > 20);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
     window.addEventListener("scroll", fn);
-    return () => window.removeEventListener("scroll", fn);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", fn);
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   const links = [
@@ -35,7 +42,7 @@ export const Navbar = () => {
         {/* Desktop links (hidden on mobile via Tailwind class without inline display override) */}
         <div className="hidden md:flex items-center gap-1">
           {links.map((l) => (
-            <a
+            <Link
               key={l.label}
               href={l.href}
               style={{
@@ -60,7 +67,7 @@ export const Navbar = () => {
               }}
             >
               {l.label}
-            </a>
+            </Link>
           ))}
         </div>
 
@@ -144,7 +151,7 @@ export const Navbar = () => {
           }}
         >
           {links.map((l) => (
-            <a
+            <Link
               key={l.label}
               href={l.href}
               onClick={() => setMobileOpen(false)}
@@ -158,7 +165,7 @@ export const Navbar = () => {
               }}
             >
               {l.label}
-            </a>
+            </Link>
           ))}
           <div style={{ display: "flex", gap: 10, marginTop: 8, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
             <Link

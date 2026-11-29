@@ -35,7 +35,7 @@ export default function PrivacyPage() {
               <div style={{ display: "inline-block", fontSize: "11px", fontWeight: 700, fontFamily: "var(--font-mono)", color: "var(--blue)", letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "8px" }}>
                 Data Architecture &amp; Clinical Privacy Governance
               </div>
-              <h1 style={{ fontSize: "32px", fontWeight: 800, color: "#0F172A", letterSpacing: "-0.02em", marginBottom: "12px" }}>
+              <h1 style={{ fontSize: "32px", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em", marginBottom: "12px" }}>
                 Privacy Policy
               </h1>
               <p style={{ fontSize: "14px", color: "var(--text-secondary)", margin: 0 }}>
@@ -45,7 +45,7 @@ export default function PrivacyPage() {
 
             {/* Section 1: Ephemeral Processing */}
             <section id="ephemeral-processing" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 1. Fundamental Operating Principle: Ephemeral Processing
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75, marginBottom: "12px" }}>
@@ -58,7 +58,7 @@ export default function PrivacyPage() {
 
             {/* Section 2: Zero-PII */}
             <section id="zero-pii" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 2. Zero-PII Packaging Boundary &amp; Automated Redaction
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75, marginBottom: "12px" }}>
@@ -71,7 +71,7 @@ export default function PrivacyPage() {
 
             {/* Section 3: BYOK Gemini & Health Profile Privacy */}
             <section id="byok-privacy" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 3. Bring Your Own Key (BYOK) &amp; Health Profile Governance
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75, marginBottom: "12px" }}>
@@ -79,7 +79,7 @@ export default function PrivacyPage() {
               </p>
               <ul style={{ paddingLeft: "24px", color: "var(--text-secondary)", fontSize: "14px", lineHeight: 1.75, marginBottom: "12px" }}>
                 <li>
-                  <strong>Client-Side Storage:</strong> Your Gemini API key and documented health conditions/allergies are stored exclusively within your local browser storage (<code>localStorage</code>) on your personal device.
+                  <strong>Client-Side Session Key &amp; Account Profile Sync:</strong> Your optional Gemini BYOK API key is kept strictly in ephemeral browser tab storage (<code>sessionStorage</code>) and never saved to disk or persisted on MedLens servers. For signed-in accounts, documented health conditions, allergies, and current medications sync securely to your private Firebase Cloud Firestore profile alongside local browser storage so they remain available across devices.
                 </li>
                 <li>
                   <strong>No Server Key Persistence:</strong> MedLens servers never save, database-persist, or log your Gemini API key. It is transmitted in-memory over encrypted TLS solely to fulfill the requested consultation.
@@ -95,7 +95,7 @@ export default function PrivacyPage() {
 
             {/* Section 4: Authentication & User Accounts */}
             <section id="auth-privacy" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 4. User Account Governance &amp; Firebase Authentication
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75, marginBottom: "12px" }}>
@@ -108,7 +108,7 @@ export default function PrivacyPage() {
 
             {/* Section 5: Immutable Audit Telemetry */}
             <section id="audit-telemetry" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 5. Immutable Audit Telemetry &amp; SHA-256 Hashes
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75, marginBottom: "12px" }}>
@@ -127,7 +127,7 @@ export default function PrivacyPage() {
 
             {/* Section 6: Authoritative Database Grounding */}
             <section id="pharmacological-registries" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 6. Third-Party Pharmacological Reference Grounding
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75 }}>
@@ -137,7 +137,7 @@ export default function PrivacyPage() {
 
             {/* Section 7: Transmission Security */}
             <section id="transmission-security" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 7. Transmission Security Standards (TLS 1.3)
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75 }}>
@@ -147,7 +147,7 @@ export default function PrivacyPage() {
 
             {/* Section 8: Inquiries */}
             <section id="governance">
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 8. Governance Inquiries &amp; Technical Audit Requests
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75 }}>

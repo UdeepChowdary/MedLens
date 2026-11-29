@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { IcoShield } from "@/components/Icons";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -8,8 +9,14 @@ import {
   VerifyKeyResponse,
   getStoredGeminiApiKey,
   setStoredGeminiApiKey,
+  deleteAllUserData,
 } from "@/lib/api";
-import { saveProfileToFirestore, loadProfileFromFirestore } from "@/lib/firebaseSync";
+import { useOnlineStatus } from "@/lib/useOnlineStatus";
+import {
+  saveProfileToFirestore,
+  loadProfileFromFirestore,
+  deleteProfileFromFirestore,
+} from "@/lib/firebaseSync";
 
 const SUGGESTED_ALLERGIES = ["Penicillin", "Sulfa drugs", "Aspirin", "Ibuprofen", "Lactose", "Paracetamol", "NSAIDs"];
 const SUGGESTED_CONDITIONS = [
@@ -36,7 +43,9 @@ const SUGGESTED_MEDICATIONS = [
 ];
 
 export default function ProfilePage() {
-  const { user } = useAuth();
+  const router = useRouter();
+  const isOnline = useOnlineStatus();
+  const { user, updateDisplayName, logout } = useAuth();
   const [fullName, setFullName] = useState("User");
   const [email, setEmail] = useState("user@medlens.health");
 
@@ -62,24 +71,12 @@ export default function ProfilePage() {
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (user?.displayName) setFullName(user.displayName);
-      if (user?.email) setEmail(user.email);
-      if (user?.uid) {
-        loadProfileFromFirestore(user.uid).then((cloudProfile) => {
-          if (cloudProfile) {
-            if (Array.isArray(cloudProfile.allergies)) setAllergies(cloudProfile.allergies);
-            if (Array.isArray(cloudProfile.conditions)) setConditions(cloudProfile.conditions);
-            if (Array.isArray(cloudProfile.medications)) setMedications(cloudProfile.medications);
-          }
-        });
-      }
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [user]);
+  const [showDeleteDataConfirm, setShowDeleteDataConfirm] = useState(false);
+  const [isDeletingAccountData, setIsDeletingAccountData] = useState(false);
+  const [deleteDataError, setDeleteDataError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     const timer = setTimeout(() => {
       try {
         const storedAllergies = localStorage.getItem("medlens_user_allergies");
@@ -104,16 +101,37 @@ export default function ProfilePage() {
         if (storedKey) setGeminiApiKey(storedKey);
 
         const storedName = localStorage.getItem("medlens_user_name");
-        if (storedName) setFullName(storedName);
+        setFullName(storedName || user?.displayName || "");
 
         const storedEmail = localStorage.getItem("medlens_user_email");
-        if (storedEmail) setEmail(storedEmail);
+        setEmail(storedEmail || user?.email || "");
       } catch {
         // Storage read fallback
       }
+
+      if (user?.uid) {
+        loadProfileFromFirestore(user.uid).then((cloudProfile) => {
+          if (!active || !cloudProfile) return;
+          if (cloudProfile.displayName) {
+            setFullName(cloudProfile.displayName);
+          }
+          if (Array.isArray(cloudProfile.allergies) && cloudProfile.allergies.length > 0) {
+            setAllergies(cloudProfile.allergies);
+          }
+          if (Array.isArray(cloudProfile.conditions) && cloudProfile.conditions.length > 0) {
+            setConditions(cloudProfile.conditions);
+          }
+          if (Array.isArray(cloudProfile.medications) && cloudProfile.medications.length > 0) {
+            setMedications(cloudProfile.medications);
+          }
+        });
+      }
     }, 0);
-    return () => clearTimeout(timer);
-  }, []);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [user]);
 
   const handleRemoveAllergy = (allergyToRemove: string) => {
     setAllergies((prev) => prev.filter((a) => a !== allergyToRemove));
@@ -192,16 +210,27 @@ export default function ProfilePage() {
     setSaveError(null);
     setSaveSuccess(false);
 
+    const trimmedName = fullName.trim();
+
     try {
       localStorage.setItem("medlens_user_allergies", JSON.stringify(allergies));
       localStorage.setItem("medlens_user_conditions", JSON.stringify(conditions));
       localStorage.setItem("medlens_user_medications", JSON.stringify(medications));
       setStoredGeminiApiKey(geminiApiKey);
-      localStorage.setItem("medlens_user_name", fullName);
+      localStorage.setItem("medlens_user_name", trimmedName);
       localStorage.setItem("medlens_user_email", email);
 
+      if (trimmedName) {
+        await updateDisplayName(trimmedName);
+      }
+
       if (user?.uid) {
-        await saveProfileToFirestore(user.uid, { allergies, conditions, medications });
+        await saveProfileToFirestore(user.uid, {
+          displayName: trimmedName || undefined,
+          allergies,
+          conditions,
+          medications,
+        });
       }
 
       setHasUnsavedChanges(false);
@@ -211,6 +240,41 @@ export default function ProfilePage() {
       setSaveError(err instanceof Error ? err.message : "Could not save your profile changes. Please try again.");
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleDeleteAllAccountData = async () => {
+    setIsDeletingAccountData(true);
+    setDeleteDataError(null);
+
+    try {
+      const { error } = await deleteAllUserData();
+      if (error) {
+        setDeleteDataError(error.message || "Unable to purge server scan records right now.");
+        setIsDeletingAccountData(false);
+        return;
+      }
+
+      if (user?.uid) {
+        await deleteProfileFromFirestore(user.uid);
+      }
+
+      try {
+        Object.keys(localStorage)
+          .filter((k) => k.startsWith("medlens_"))
+          .forEach((k) => localStorage.removeItem(k));
+        Object.keys(sessionStorage)
+          .filter((k) => k.startsWith("medlens_") || k.startsWith("scanned_image_") || k === "analysis_id")
+          .forEach((k) => sessionStorage.removeItem(k));
+      } catch {
+        // Ignore storage restrictions
+      }
+
+      await logout();
+      router.push("/login");
+    } catch (err: unknown) {
+      setDeleteDataError(err instanceof Error ? err.message : "Failed to delete all account data.");
+      setIsDeletingAccountData(false);
     }
   };
 
@@ -398,34 +462,44 @@ export default function ProfilePage() {
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "16px" }}>
           {allergies.map((allergy) => (
-            <div
-              key={allergy}
-              style={{
-                backgroundColor: "var(--red-dim)",
-                color: "var(--red)",
-                padding: "8px 12px",
-                borderRadius: "8px",
-                fontSize: "14px",
-                fontWeight: 500,
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                border: "1px solid var(--border-red)",
-              }}
-            >
-              <span>{allergy}</span>
-              <button
-                type="button"
-                onClick={() => handleRemoveAllergy(allergy)}
-                aria-label={`Remove allergy ${allergy}`}
-                style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", padding: "2px" }}
+              <div
+                key={allergy}
+                style={{
+                  backgroundColor: "var(--red-dim)",
+                  color: "var(--red)",
+                  padding: "0 2px 0 12px",
+                  borderRadius: "8px",
+                  fontSize: "14px",
+                  fontWeight: 500,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  border: "1px solid var(--border-red)",
+                }}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            </div>
+                <span>{allergy}</span>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveAllergy(allergy)}
+                  aria-label={`Remove allergy ${allergy}`}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: "inherit",
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    minWidth: "44px",
+                    minHeight: "44px",
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              </div>
           ))}
 
           {isAddingAllergy ? (
@@ -582,13 +656,13 @@ export default function ProfilePage() {
               style={{
                 backgroundColor: "var(--surface-blue)",
                 color: "var(--blue)",
-                padding: "8px 12px",
+                padding: "0 2px 0 12px",
                 borderRadius: "8px",
                 fontSize: "14px",
                 fontWeight: 500,
                 display: "flex",
                 alignItems: "center",
-                gap: "8px",
+                gap: "4px",
                 border: "1px solid var(--blue-border)",
               }}
             >
@@ -597,9 +671,19 @@ export default function ProfilePage() {
                 type="button"
                 onClick={() => handleRemoveCondition(cond)}
                 aria-label={`Remove condition ${cond}`}
-                style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", padding: "2px" }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "inherit",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minWidth: "44px",
+                  minHeight: "44px",
+                }}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <line x1="18" y1="6" x2="6" y2="18" />
                   <line x1="6" y1="6" x2="18" y2="18" />
                 </svg>
@@ -761,13 +845,13 @@ export default function ProfilePage() {
               style={{
                 backgroundColor: "var(--surface-green)",
                 color: "var(--green)",
-                padding: "8px 12px",
+                padding: "0 2px 0 12px",
                 borderRadius: "8px",
                 fontSize: "14px",
                 fontWeight: 500,
                 display: "flex",
                 alignItems: "center",
-                gap: "8px",
+                gap: "4px",
                 border: "1px solid var(--border-green)",
               }}
             >
@@ -776,9 +860,19 @@ export default function ProfilePage() {
                 type="button"
                 onClick={() => handleRemoveMedication(med)}
                 aria-label={`Remove medication ${med}`}
-                style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", padding: "2px" }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "inherit",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minWidth: "44px",
+                  minHeight: "44px",
+                }}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <line x1="18" y1="6" x2="6" y2="18" />
                   <line x1="6" y1="6" x2="18" y2="18" />
                 </svg>
@@ -1020,7 +1114,7 @@ export default function ProfilePage() {
       </div>
 
       {/* Global Save Button */}
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "32px" }}>
         <button
           type="button"
           onClick={() => void handleSave()}
@@ -1034,6 +1128,127 @@ export default function ProfilePage() {
         >
           {isSaving ? "Saving..." : "Save Profile Settings"}
         </button>
+      </div>
+
+      {/* Privacy & Account Data Deletion */}
+      <div
+        style={{
+          backgroundColor: "var(--card-bg)",
+          border: "1px solid var(--border-red)",
+          borderRadius: "16px",
+          padding: "24px",
+          boxShadow: "var(--shadow-sm)",
+        }}
+      >
+        <h2 style={{ fontSize: "18px", fontWeight: 600, color: "var(--red)", marginBottom: "6px" }}>
+          Privacy &amp; Data Management
+        </h2>
+        <p style={{ fontSize: "14px", color: "var(--text-secondary)", lineHeight: "1.5", marginBottom: "16px" }}>
+          Permanently erase all saved scan analyses, feedback entries, synced health profile records, and local browser data associated with this account.
+        </p>
+
+        {deleteDataError && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: "14px",
+              padding: "12px 14px",
+              borderRadius: "8px",
+              backgroundColor: "var(--red-dim)",
+              border: "1px solid var(--border-red)",
+              color: "var(--red)",
+              fontSize: "13px",
+              fontWeight: 500,
+            }}
+          >
+            {deleteDataError}
+          </div>
+        )}
+
+        {showDeleteDataConfirm ? (
+          <div
+            role="region"
+            aria-label="Confirm permanent data deletion"
+            style={{
+              padding: "16px",
+              borderRadius: "12px",
+              backgroundColor: "var(--red-dim)",
+              border: "1px solid var(--border-red)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <p style={{ fontSize: "13.5px", fontWeight: 600, color: "var(--red)", margin: 0 }}>
+              This permanently deletes all your scan history and profile data on the server and signs you out. This action cannot be undone.
+            </p>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                disabled={!isOnline || isDeletingAccountData}
+                onClick={() => void handleDeleteAllAccountData()}
+                style={{
+                  padding: "10px 18px",
+                  minHeight: "44px",
+                  borderRadius: "8px",
+                  border: "1px solid #dc2626",
+                  backgroundColor: "#dc2626",
+                  color: "#ffffff",
+                  fontSize: "13.5px",
+                  fontWeight: 600,
+                  cursor: !isOnline || isDeletingAccountData ? "not-allowed" : "pointer",
+                  opacity: !isOnline || isDeletingAccountData ? 0.65 : 1,
+                }}
+              >
+                {isDeletingAccountData ? "Deleting All Data..." : "Confirm Permanent Deletion"}
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingAccountData}
+                onClick={() => {
+                  setShowDeleteDataConfirm(false);
+                  setDeleteDataError(null);
+                }}
+                style={{
+                  padding: "10px 16px",
+                  minHeight: "44px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--border)",
+                  backgroundColor: "var(--card-bg)",
+                  color: "var(--text-primary)",
+                  fontSize: "13.5px",
+                  fontWeight: 600,
+                  cursor: isDeletingAccountData ? "not-allowed" : "pointer",
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={!isOnline}
+            onClick={() => {
+              setDeleteDataError(null);
+              setShowDeleteDataConfirm(true);
+            }}
+            style={{
+              padding: "10px 18px",
+              minHeight: "44px",
+              borderRadius: "8px",
+              border: "1px solid var(--border-red)",
+              backgroundColor: "transparent",
+              color: "var(--red)",
+              fontSize: "14px",
+              fontWeight: 600,
+              cursor: !isOnline ? "not-allowed" : "pointer",
+              opacity: !isOnline ? 0.55 : 1,
+            }}
+          >
+            {isOnline ? "Delete All My Data" : "Delete All My Data (Reconnect required)"}
+          </button>
+        )}
       </div>
     </div>
   );

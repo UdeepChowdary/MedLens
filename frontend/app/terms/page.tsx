@@ -35,7 +35,7 @@ export default function TermsPage() {
               <div style={{ display: "inline-block", fontSize: "11px", fontWeight: 700, fontFamily: "var(--font-mono)", color: "var(--blue)", letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: "8px" }}>
                 Regulatory Boundary &amp; User Terms
               </div>
-              <h1 style={{ fontSize: "32px", fontWeight: 800, color: "#0F172A", letterSpacing: "-0.02em", marginBottom: "12px" }}>
+              <h1 style={{ fontSize: "32px", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em", marginBottom: "12px" }}>
                 Terms and Conditions
               </h1>
               <p style={{ fontSize: "14px", color: "var(--text-secondary)", margin: 0 }}>
@@ -44,17 +44,17 @@ export default function TermsPage() {
             </div>
 
             {/* Critical Clinical Alert Box */}
-            <div id="clinical-notice" style={{ background: "#FEF2F2", border: "1.5px solid #FCA5A5", borderRadius: "8px", padding: "20px 24px", marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <div style={{ fontSize: "13px", fontWeight: 800, color: "#991B1B", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "6px" }}>
+            <div id="clinical-notice" style={{ background: "var(--red-dim)", border: "1.5px solid var(--border-red)", borderRadius: "8px", padding: "20px 24px", marginBottom: "32px", scrollMarginTop: "90px" }}>
+              <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--red)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "6px" }}>
                 Mandatory Clinical Notice: Non-Diagnostic Informational Boundary
               </div>
-              <p style={{ fontSize: "14px", color: "#7F1D1D", lineHeight: 1.6, margin: 0 }}>
+              <p style={{ fontSize: "14px", color: "var(--text-primary)", lineHeight: 1.6, margin: 0 }}>
                 MedLens is an informational reference utility and pharmaceutical packaging analysis tool. It does not provide medical diagnoses, treatment plans, clinical prescriptions, or binding pharmacological advice. MedLens is never a substitute for direct consultation with a qualified medical doctor, licensed physician, or registered pharmacist. If you are experiencing an adverse drug reaction or medical emergency, contact your local emergency services immediately.
               </p>
             </div>
 
             <section id="acceptance-of-terms" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 1. Acceptance of Terms
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75 }}>
@@ -63,7 +63,7 @@ export default function TermsPage() {
             </section>
 
             <section id="scope-of-service" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 2. Scope of Service &amp; Educational Intent
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75, marginBottom: "12px" }}>
@@ -76,7 +76,7 @@ export default function TermsPage() {
 
             {/* Section 3: Personalized Health & BYOK AI Boundaries */}
             <section id="personalized-safety" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 3. Personalized Health Profiles &amp; Bring Your Own Key (BYOK) AI
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75, marginBottom: "12px" }}>
@@ -96,7 +96,7 @@ export default function TermsPage() {
             </section>
 
             <section id="ocr-limitations" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 4. Optical Character Recognition (OCR) &amp; Physical Packaging Constraints
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75, marginBottom: "12px" }}>
@@ -108,7 +108,7 @@ export default function TermsPage() {
             </section>
 
             <section id="brand-comparison" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 5. Brand Comparison &amp; Generic Substitution Protocol
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75 }}>
@@ -117,7 +117,7 @@ export default function TermsPage() {
             </section>
 
             <section id="permitted-use" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 6. Permitted Use &amp; User Conduct
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75, marginBottom: "12px" }}>
@@ -132,7 +132,7 @@ export default function TermsPage() {
             </section>
 
             <section id="liability" style={{ marginBottom: "32px", scrollMarginTop: "90px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 7. Limitation of Liability
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75 }}>
@@ -141,7 +141,7 @@ export default function TermsPage() {
             </section>
 
             <section id="modifications">
-              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "#0F172A", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "12px" }}>
                 8. Modifications to Terms
               </h2>
               <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.75 }}>

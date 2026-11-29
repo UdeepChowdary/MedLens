@@ -8,8 +8,10 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
+  updateProfile,
 } from "firebase/auth";
 import { auth, googleProvider, isFirebaseConfigured } from "@/lib/firebase";
+import { loadProfileFromFirestore } from "@/lib/firebaseSync";
 import { clearStoredGeminiApiKey } from "@/lib/api";
 
 export interface MedLensUser {
@@ -27,6 +29,7 @@ interface AuthContextType {
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
   signUpWithEmail: (email: string, pass: string) => Promise<void>;
+  updateDisplayName: (name: string) => Promise<void>;
   logout: () => Promise<void>;
   getIdToken: () => Promise<string | null>;
 }
@@ -38,6 +41,7 @@ const AuthContext = createContext<AuthContextType>({
   signInWithGoogle: async () => {},
   signInWithEmail: async () => {},
   signUpWithEmail: async () => {},
+  updateDisplayName: async () => {},
   logout: async () => {},
   getIdToken: async () => null,
 });
@@ -57,13 +61,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             photoURL: firebaseUser.photoURL,
             isAnonymous: firebaseUser.isAnonymous,
           });
-          // Sync refreshed ID token for immediate header availability
+          // Sync refreshed ID token and cloud health profile for immediate cross-device availability
           try {
             const token = await firebaseUser.getIdToken();
             localStorage.setItem("medlens_auth_token", token);
             localStorage.setItem("medlens_session_id", firebaseUser.uid);
           } catch {
             // Ignore token storage errors
+          }
+          try {
+            const cloudProfile = await loadProfileFromFirestore(firebaseUser.uid);
+            if (cloudProfile) {
+              if (Array.isArray(cloudProfile.allergies) && cloudProfile.allergies.length > 0) {
+                localStorage.setItem("medlens_user_allergies", JSON.stringify(cloudProfile.allergies));
+              }
+              if (Array.isArray(cloudProfile.conditions) && cloudProfile.conditions.length > 0) {
+                localStorage.setItem("medlens_user_conditions", JSON.stringify(cloudProfile.conditions));
+              }
+              if (Array.isArray(cloudProfile.medications) && cloudProfile.medications.length > 0) {
+                localStorage.setItem("medlens_user_medications", JSON.stringify(cloudProfile.medications));
+              }
+            }
+          } catch {
+            // Non-blocking Firestore sync fallback
           }
         } else {
           setUser(null);
@@ -145,7 +165,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("medlens_user_medications");
     localStorage.removeItem("medlens_user_name");
     localStorage.removeItem("medlens_user_email");
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i);
+        if (key && (key.startsWith("scanned_image_") || key === "analysis_id")) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => sessionStorage.removeItem(k));
+    } catch {
+      // Ignore storage restrictions
+    }
     clearStoredGeminiApiKey();
+  };
+
+  const updateDisplayName = async (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    if (isFirebaseConfigured && auth?.currentUser) {
+      await updateProfile(auth.currentUser, { displayName: trimmed });
+    }
+    setUser((prev) => {
+      if (!prev) return prev;
+      const updated = { ...prev, displayName: trimmed };
+      try {
+        if (localStorage.getItem("medlens_local_user")) {
+          localStorage.setItem("medlens_local_user", JSON.stringify(updated));
+        }
+      } catch {
+        // Ignore storage restrictions
+      }
+      return updated;
+    });
+    try {
+      localStorage.setItem("medlens_user_name", trimmed);
+    } catch {
+      // Ignore storage restrictions
+    }
   };
 
   const getIdToken = async (): Promise<string | null> => {
@@ -164,6 +221,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,
+        updateDisplayName,
         logout,
         getIdToken,
       }}

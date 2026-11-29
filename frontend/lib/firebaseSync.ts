@@ -1,7 +1,8 @@
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc, deleteDoc } from "firebase/firestore";
 import { db } from "./firebase";
 
 export interface UserHealthProfile {
+  displayName?: string;
   allergies: string[];
   conditions: string[];
   medications?: string[];
@@ -23,6 +24,7 @@ export async function saveProfileToFirestore(
       userDocRef,
       {
         profile: {
+          ...(profile.displayName !== undefined ? { displayName: profile.displayName } : {}),
           allergies: profile.allergies,
           conditions: profile.conditions,
           medications: profile.medications ?? [],
@@ -52,6 +54,7 @@ export async function loadProfileFromFirestore(
       const data = snap.data();
       if (data?.profile) {
         const profile: UserHealthProfile = {
+          displayName: typeof data.profile.displayName === "string" ? data.profile.displayName : undefined,
           allergies: Array.isArray(data.profile.allergies) ? data.profile.allergies : [],
           conditions: Array.isArray(data.profile.conditions) ? data.profile.conditions : [],
           medications: Array.isArray(data.profile.medications) ? data.profile.medications : undefined,
@@ -59,6 +62,9 @@ export async function loadProfileFromFirestore(
         };
         // Sync to local device cache
         try {
+          if (profile.displayName) {
+            localStorage.setItem("medlens_user_name", profile.displayName);
+          }
           localStorage.setItem("medlens_user_allergies", JSON.stringify(profile.allergies));
           localStorage.setItem("medlens_user_conditions", JSON.stringify(profile.conditions));
           if (profile.medications) {
@@ -74,5 +80,19 @@ export async function loadProfileFromFirestore(
   } catch (err) {
     console.warn("Firestore profile fetch notice (non-fatal):", err);
     return null;
+  }
+}
+
+/**
+ * Deletes the user's Cloud Firestore profile document under users/{uid}.
+ */
+export async function deleteProfileFromFirestore(uid: string): Promise<boolean> {
+  if (!db || !uid) return false;
+  try {
+    await deleteDoc(doc(db, "users", uid));
+    return true;
+  } catch (err) {
+    console.warn("Firestore profile deletion notice (non-fatal):", err);
+    return false;
   }
 }

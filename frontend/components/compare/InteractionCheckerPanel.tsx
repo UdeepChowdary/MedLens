@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { checkInteractions, InteractionRecord } from "@/lib/api";
 import {
@@ -55,8 +55,20 @@ export default function InteractionCheckerPanel() {
     setHasChecked(false);
   };
 
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (abortRef.current) abortRef.current.abort();
+    };
+  }, []);
+
   const runInteractionCheck = useCallback(async () => {
     if (selectedMeds.length < 2) return;
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setIsChecking(true);
     setErrorMsg(null);
     setApiInteractions([]);
@@ -76,16 +88,19 @@ export default function InteractionCheckerPanel() {
     );
 
     if (uniqueIds.length >= 2) {
-      const { data, error } = await checkInteractions(uniqueIds);
+      const { data, error } = await checkInteractions(uniqueIds, controller.signal);
+      if (controller.signal.aborted) return;
       if (error) {
-        setErrorMsg(error.message);
+        if (error.error_code !== "ERR_ABORTED") setErrorMsg(error.message);
       } else if (data) {
         setApiInteractions(data);
       }
     }
 
-    setHasChecked(true);
-    setIsChecking(false);
+    if (!controller.signal.aborted) {
+      setHasChecked(true);
+      setIsChecking(false);
+    }
   }, [selectedMeds]);
 
   const severityStyle = (sev: string) => {
@@ -221,8 +236,8 @@ export default function InteractionCheckerPanel() {
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
-                      gap: "8px",
-                      padding: "7px 12px",
+                      gap: "4px",
+                      padding: "0 2px 0 12px",
                       borderRadius: "8px",
                       backgroundColor: "var(--card-bg)",
                       border: "1px solid var(--border)",
@@ -248,7 +263,11 @@ export default function InteractionCheckerPanel() {
                         color: "var(--text-muted)",
                         cursor: "pointer",
                         fontSize: "14px",
-                        padding: "0 2px",
+                        minWidth: "44px",
+                        minHeight: "44px",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
                       }}
                     >
                       ✕

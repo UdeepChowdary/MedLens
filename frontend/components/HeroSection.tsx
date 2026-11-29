@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { IcoArrow, IcoInfo, IcoScan, IcoBrain, IcoShield } from "./Icons";
 import { useAuth } from "@/context/AuthContext";
 
@@ -12,10 +13,14 @@ import { useAuth } from "@/context/AuthContext";
 const HeroPhoneShowcase = () => {
   return (
     <div className="hero-showcase-inner">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/37864170-f174-476b-bf93-96aecfae5e26.png"
+      <Image
+        src="/hero-showcase.webp"
         alt="MedLens Medicine Scanner and Web Platform"
+        width={1200}
+        height={800}
+        priority
+        fetchPriority="high"
+        sizes="(max-width: 1024px) 100vw, 55vw"
         className="hero-showcase-img"
       />
     </div>

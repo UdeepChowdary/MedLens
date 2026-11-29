@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { compareProducts, ComparisonResponse, ComparisonOutcome } from "@/lib/api";
 import InteractionCheckerPanel from "@/components/compare/InteractionCheckerPanel";
+import { handleTabListKeyDown } from "@/lib/useTabKeyboard";
 
 interface MedicineItem {
   id: string;
@@ -619,6 +620,9 @@ export default function CompareByDiseasePage() {
         <div
           role="tablist"
           aria-label="Comparison tool mode"
+          onKeyDown={(e) =>
+            handleTabListKeyDown(e, ["brands", "interactions"] as const, activeTab, setActiveTab, "compare-mode")
+          }
           style={{
             display: "inline-flex",
             backgroundColor: "var(--surface-alt)",
@@ -629,9 +633,12 @@ export default function CompareByDiseasePage() {
           }}
         >
           <button
+            id="compare-mode-tab-brands"
             type="button"
             role="tab"
             aria-selected={activeTab === "brands"}
+            aria-controls="compare-mode-panel-brands"
+            tabIndex={activeTab === "brands" ? 0 : -1}
             onClick={() => setActiveTab("brands")}
             style={{
               padding: "9px 16px",
@@ -648,9 +655,12 @@ export default function CompareByDiseasePage() {
             Compare by Condition
           </button>
           <button
+            id="compare-mode-tab-interactions"
             type="button"
             role="tab"
             aria-selected={activeTab === "interactions"}
+            aria-controls="compare-mode-panel-interactions"
+            tabIndex={activeTab === "interactions" ? 0 : -1}
             onClick={() => setActiveTab("interactions")}
             style={{
               padding: "9px 16px",
@@ -670,9 +680,19 @@ export default function CompareByDiseasePage() {
       </div>
 
       {activeTab === "interactions" ? (
-        <InteractionCheckerPanel />
+        <div
+          id="compare-mode-panel-interactions"
+          role="tabpanel"
+          aria-labelledby="compare-mode-tab-interactions"
+        >
+          <InteractionCheckerPanel />
+        </div>
       ) : (
-        <>
+        <div
+          id="compare-mode-panel-brands"
+          role="tabpanel"
+          aria-labelledby="compare-mode-tab-brands"
+        >
 
       {/* Search Bar */}
       <div style={{ marginBottom: "28px" }}>
@@ -737,6 +757,7 @@ export default function CompareByDiseasePage() {
               <button
                 key={disease.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => handleSelectDisease(disease)}
                 style={{
                   textAlign: "left",
@@ -951,9 +972,11 @@ export default function CompareByDiseasePage() {
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
                   <button
                     type="button"
+                    aria-pressed={isSlotA}
                     onClick={() => handleSelectMedicineSlot(med.id, "A")}
                     style={{
-                      padding: "6px 10px",
+                      padding: "8px 10px",
+                      minHeight: "44px",
                       borderRadius: "6px",
                       border: isSlotA ? "1px solid var(--blue)" : "1px solid var(--border)",
                       backgroundColor: isSlotA ? "var(--blue)" : "var(--card-bg)",
@@ -967,9 +990,11 @@ export default function CompareByDiseasePage() {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={isSlotB}
                     onClick={() => handleSelectMedicineSlot(med.id, "B")}
                     style={{
-                      padding: "6px 10px",
+                      padding: "8px 10px",
+                      minHeight: "44px",
                       borderRadius: "6px",
                       border: isSlotB ? "1px solid #7c3aed" : "1px solid var(--border)",
                       backgroundColor: isSlotB ? "#7c3aed" : "var(--card-bg)",
@@ -1066,7 +1091,7 @@ export default function CompareByDiseasePage() {
             borderRadius: "12px",
             padding: "20px"
           }}>
-            <div style={{ fontSize: "11px", fontWeight: 700, color: "#7c3aed", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "4px" }}>
+            <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--blue)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "4px" }}>
               Medicine B
             </div>
             <h3 style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)", margin: "0 0 4px 0" }}>
@@ -1259,7 +1284,7 @@ export default function CompareByDiseasePage() {
           )}
         </div>
       )}
-        </>
+        </div>
       )}
     </div>
   );

@@ -131,7 +131,7 @@ export default function ProcessingPulse({
             ? "Verification Report Ready"
             : "Analyzing Medicine Composition..."}
         </h3>
-        <p style={{ fontSize: "14px", color: "var(--text-secondary)" }}>
+        <p aria-live="polite" style={{ fontSize: "14px", color: "var(--text-secondary)" }}>
           {error
             ? "Review the diagnostic message below and try again."
             : stageMessage || "Extraction and pharmacopeia verification in progress"}
@@ -155,6 +155,11 @@ export default function ProcessingPulse({
             <span style={{ fontFamily: "var(--font-mono)" }}>{Math.min(100, Math.round(progressPercent))}%</span>
           </div>
           <div
+            role="progressbar"
+            aria-label="Verification Progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.min(100, Math.max(0, Math.round(progressPercent)))}
             style={{
               width: "100%",
               height: "8px",

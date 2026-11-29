@@ -58,7 +58,7 @@ export default function ResultsPage() {
   const [medInteractions, setMedInteractions] = useState<InteractionRecord[]>([]);
   const [duplicateSalts, setDuplicateSalts] = useState<DuplicateTherapyWarning[]>([]);
 
-  const loadReport = useCallback(async () => {
+  const loadReport = useCallback(async (signal?: AbortSignal) => {
     setIsLoading(true);
     setFetchError(null);
 
@@ -91,9 +91,10 @@ export default function ResultsPage() {
     setUserAllergies(storedAllergies);
     setUserConditions(storedConditions);
 
-    const { data, error } = await getAnalysis(id);
+    const { data, error } = await getAnalysis(id, signal);
+    if (signal?.aborted) return;
     if (error) {
-      setFetchError(error.message);
+      if (error.error_code !== "ERR_ABORTED") setFetchError(error.message);
     } else if (data) {
       setReport(data);
       setMatchedAllergies(computeAllergyMatches(data, storedAllergies));
@@ -133,10 +134,14 @@ export default function ResultsPage() {
   }, [id]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      void loadReport();
+      void loadReport(controller.signal);
     }, 0);
-    return () => clearTimeout(timer);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [loadReport]);
 
   const excipients =

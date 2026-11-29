@@ -15,9 +15,46 @@ import {
   getStoredGeminiApiKey,
   setStoredGeminiApiKey,
   clearStoredGeminiApiKey,
+  streamAnalysisProgress,
+  isTerminalAnalysisStage,
+  AnalysisJobStatus,
 } from "@/lib/api";
+import { useOnlineStatus } from "@/lib/useOnlineStatus";
+import { handleTabListKeyDown } from "@/lib/useTabKeyboard";
 import { promisifyFileReader } from "@/lib/js-concepts";
 import { IcoShield, IcoBrain, IcoCheck, IcoSearch, IcoScan } from "@/components/Icons";
+
+function mapStageToIndex(stage?: string): number {
+  switch ((stage || "").toLowerCase()) {
+    case "received":
+    case "diagnostics":
+    case "preprocessing":
+      return 0;
+    case "ocr":
+      return 1;
+    case "extracting":
+    case "normalize":
+    case "normalizing":
+      return 2;
+    case "verify":
+    case "verifying":
+    case "grounding":
+      return 3;
+    case "report":
+    case "completed":
+    case "verified":
+    case "partially_verified":
+    case "needs_confirmation":
+    case "unable_to_verify":
+      return 4;
+    default:
+      return 0;
+  }
+}
+
+function getSampleThumbPath(sampleFile: string): string {
+  return sampleFile.replace("/samples/", "/samples/thumbs/").replace(/\.(jpg|jpeg|png)$/i, ".webp");
+}
 
 interface DemoSample {
   name: string;
@@ -59,6 +96,7 @@ const QUICK_MEDS = [
 
 export default function ScanPage() {
   const router = useRouter();
+  const isOnline = useOnlineStatus();
   const [isProcessing, setIsProcessing] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -94,6 +132,7 @@ export default function ScanPage() {
   const timerRef = useRef<NodeJS.Timeout[]>([]);
   const scanSessionRef = useRef(0);
   const previewUrlRef = useRef<string | null>(null);
+  const requestAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -123,6 +162,9 @@ export default function ScanPage() {
     return () => {
       clearTimeout(timer);
       timerRef.current.forEach(clearTimeout);
+      if (requestAbortRef.current) {
+        requestAbortRef.current.abort();
+      }
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);
       }
@@ -195,57 +237,41 @@ export default function ScanPage() {
     setUploadError(null);
     setIsCompleted(false);
     setCurrentStageIndex(0);
-    setProgressPercent(18);
-    setStageMessage("Checking image clarity & diagnostics...");
+    setProgressPercent(8);
+    setStageMessage("Uploading packaging image for diagnostics...");
     resetPreviewUrl(URL.createObjectURL(file));
     setIsProcessing(true);
 
     // Keep encoded preview in memory and persist only keyed by the resulting analysis_id
     const dataUrlPromise = promisifyFileReader(file).catch(() => null);
 
-    const t1 = setTimeout(() => {
+    // Honest cold-start notice only if the initial upload handshake takes > 5 seconds
+    const wakeTimer = setTimeout(() => {
       if (scanSessionRef.current !== activeSession) return;
-      setCurrentStageIndex(1);
-      setProgressPercent(40);
-      setStageMessage("Extracting packaging text & active salt labels...");
-    }, 450);
-
-    const t2 = setTimeout(() => {
-      if (scanSessionRef.current !== activeSession) return;
-      setCurrentStageIndex(2);
-      setProgressPercent(65);
-      setStageMessage("Normalizing active salts against canonical INN registry...");
-    }, 950);
-
-    const t3 = setTimeout(() => {
-      if (scanSessionRef.current !== activeSession) return;
-      setCurrentStageIndex(3);
-      setProgressPercent(82);
-      setStageMessage(
-        savedKey
-          ? "Cross-referencing openFDA & preparing personalized safety check..."
-          : "Querying openFDA, PubChem & Indian Pharmacopoeia monographs..."
-      );
-    }, 1450);
-
-    const t4 = setTimeout(() => {
-      if (scanSessionRef.current !== activeSession) return;
-      setStageMessage("Server is analyzing (waking up cloud worker if idle — up to ~30s on first scan)...");
-    }, 6500);
-
-    timerRef.current.push(t1, t2, t3, t4);
+      setStageMessage("Connecting to analysis worker (waking up cloud server if idle)...");
+    }, 5000);
+    timerRef.current.push(wakeTimer);
 
     try {
-      const { data, error } = await uploadAnalysis(file);
-      if (scanSessionRef.current !== activeSession) return;
+      if (requestAbortRef.current) {
+        requestAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      requestAbortRef.current = controller;
+
+      const { data, error } = await uploadAnalysis(file, controller.signal, { asyncMode: true });
+      if (scanSessionRef.current !== activeSession || controller.signal.aborted) return;
       clearAllTimers();
 
       if (error) {
-        setUploadError(error.message);
+        if (error.error_code !== "ERR_ABORTED") setUploadError(error.message);
         return;
       }
 
-      if (data) {
+      if (!data) return;
+
+      const finalizeReport = async () => {
+        if (scanSessionRef.current !== activeSession || controller.signal.aborted) return;
         const dataUrl = await dataUrlPromise;
         if (dataUrl) {
           try {
@@ -264,7 +290,56 @@ export default function ScanPage() {
         setTimeout(() => {
           if (scanSessionRef.current !== activeSession) return;
           router.push(`/dashboard/results/${data.analysis_id}`);
-        }, 650);
+        }, 450);
+      };
+
+      // Compatibility: if backend returned a synchronous terminal result directly
+      if (isTerminalAnalysisStage(data.status)) {
+        await finalizeReport();
+        return;
+      }
+
+      let didFail = false;
+      let didComplete = false;
+
+      await streamAnalysisProgress(
+        data.analysis_id,
+        (evt: AnalysisJobStatus) => {
+          if (scanSessionRef.current !== activeSession || controller.signal.aborted) return;
+
+          const normalizedStage = (evt.stage || "").toLowerCase();
+          const normalizedStatus = (evt.status || "").toLowerCase();
+
+          if (normalizedStage === "failed" || evt.error_detail) {
+            didFail = true;
+            setUploadError(evt.error_detail || evt.message || "Analysis pipeline failed.");
+            return;
+          }
+
+          setCurrentStageIndex((prev) => Math.max(prev, mapStageToIndex(evt.stage || evt.status)));
+          if (typeof evt.progress_pct === "number" && Number.isFinite(evt.progress_pct)) {
+            setProgressPercent((prev) => Math.max(prev, Math.min(100, evt.progress_pct)));
+          }
+          if (evt.message) {
+            setStageMessage(evt.message);
+          }
+
+          if (isTerminalAnalysisStage(normalizedStage) || isTerminalAnalysisStage(normalizedStatus)) {
+            didComplete = true;
+          }
+        },
+        (streamErr) => {
+          if (scanSessionRef.current !== activeSession || controller.signal.aborted) return;
+          didFail = true;
+          if (streamErr.error_code !== "ERR_ABORTED") {
+            setUploadError(streamErr.message);
+          }
+        },
+        controller.signal
+      );
+
+      if (!didFail && didComplete && scanSessionRef.current === activeSession && !controller.signal.aborted) {
+        await finalizeReport();
       }
     } catch (err: unknown) {
       if (scanSessionRef.current !== activeSession) return;
@@ -285,35 +360,31 @@ export default function ScanPage() {
     setIsCompleted(false);
     setCurrentStageIndex(0);
     setProgressPercent(25);
-    setStageMessage(`Searching medicine monographs for "${query}"...`);
+    setStageMessage(`Querying pharmacopeia monographs for "${query}"...`);
     resetPreviewUrl(null);
     setIsProcessing(true);
     setIsSubmittingText(true);
 
-    const t1 = setTimeout(() => {
+    const wakeTimer = setTimeout(() => {
       if (scanSessionRef.current !== activeSession) return;
-      setCurrentStageIndex(1);
-      setProgressPercent(52);
-      setStageMessage("Resolving brand to canonical INN active salts...");
-    }, 450);
-
-    const t2 = setTimeout(() => {
-      if (scanSessionRef.current !== activeSession) return;
-      setCurrentStageIndex(2);
-      setProgressPercent(78);
-      setStageMessage("Evaluating contraindications & pharmacology references...");
-    }, 900);
-
-    timerRef.current.push(t1, t2);
+      setStageMessage("Waiting on monograph verification service (waking up cloud worker if idle)...");
+    }, 5000);
+    timerRef.current.push(wakeTimer);
 
     try {
-      const { data, error } = await createTextAnalysis(query);
-      if (scanSessionRef.current !== activeSession) return;
+      if (requestAbortRef.current) {
+        requestAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      requestAbortRef.current = controller;
+
+      const { data, error } = await createTextAnalysis(query, controller.signal);
+      if (scanSessionRef.current !== activeSession || controller.signal.aborted) return;
       clearAllTimers();
       setIsSubmittingText(false);
 
       if (error) {
-        setUploadError(error.message);
+        if (error.error_code !== "ERR_ABORTED") setUploadError(error.message);
         return;
       }
 
@@ -327,7 +398,7 @@ export default function ScanPage() {
         setTimeout(() => {
           if (scanSessionRef.current !== activeSession) return;
           router.push(`/dashboard/results/${data.analysis_id}`);
-        }, 600);
+        }, 450);
       }
     } catch (err: unknown) {
       if (scanSessionRef.current !== activeSession) return;
@@ -340,6 +411,10 @@ export default function ScanPage() {
 
   const handleCancelOrRetry = () => {
     scanSessionRef.current += 1;
+    if (requestAbortRef.current) {
+      requestAbortRef.current.abort();
+      requestAbortRef.current = null;
+    }
     clearAllTimers();
     setIsProcessing(false);
     setIsSubmittingText(false);
@@ -382,12 +457,33 @@ export default function ScanPage() {
           </div>
 
           <div style={{ width: "100%", maxWidth: "720px", margin: "0 auto" }}>
+            {!isOnline && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: "18px",
+                  padding: "12px 16px",
+                  borderRadius: "10px",
+                  backgroundColor: "var(--surface-amber)",
+                  border: "1px solid var(--border-amber)",
+                  color: "var(--amber)",
+                  fontSize: "13.5px",
+                  fontWeight: 600,
+                }}
+              >
+                You are offline. Reconnect to upload packaging photos, look up medicines, or run demo scans.
+              </div>
+            )}
+
             {!isProcessing ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
                 {/* Mode Selector Tabs */}
                 <div
                   role="tablist"
                   aria-label="Input method"
+                  onKeyDown={(e) =>
+                    handleTabListKeyDown(e, ["photo", "text"] as const, scanMode, setScanMode, "scan-mode")
+                  }
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -402,9 +498,12 @@ export default function ScanPage() {
                   }}
                 >
                   <button
+                    id="scan-mode-tab-photo"
                     type="button"
                     role="tab"
                     aria-selected={scanMode === "photo"}
+                    aria-controls="scan-mode-panel-photo"
+                    tabIndex={scanMode === "photo" ? 0 : -1}
                     onClick={() => setScanMode("photo")}
                     style={{
                       flex: 1,
@@ -428,9 +527,12 @@ export default function ScanPage() {
                   </button>
 
                   <button
+                    id="scan-mode-tab-text"
                     type="button"
                     role="tab"
                     aria-selected={scanMode === "text"}
+                    aria-controls="scan-mode-panel-text"
+                    tabIndex={scanMode === "text" ? 0 : -1}
                     onClick={() => setScanMode("text")}
                     style={{
                       flex: 1,
@@ -456,9 +558,19 @@ export default function ScanPage() {
 
                 {/* Primary Input Surface */}
                 {scanMode === "photo" ? (
-                  <UploadZone onFileSelected={(f) => void handleFileSelected(f)} />
+                  <div
+                    id="scan-mode-panel-photo"
+                    role="tabpanel"
+                    aria-labelledby="scan-mode-tab-photo"
+                    style={{ opacity: isOnline ? 1 : 0.65, pointerEvents: isOnline ? "auto" : "none" }}
+                  >
+                    <UploadZone onFileSelected={(f) => void handleFileSelected(f)} />
+                  </div>
                 ) : (
                   <div
+                    id="scan-mode-panel-text"
+                    role="tabpanel"
+                    aria-labelledby="scan-mode-tab-text"
                     style={{
                       backgroundColor: "var(--card-bg)",
                       border: "1px solid var(--border)",
@@ -477,6 +589,7 @@ export default function ScanPage() {
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
+                        if (!isOnline) return;
                         void handleTextSubmit();
                       }}
                       style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "16px" }}
@@ -506,7 +619,7 @@ export default function ScanPage() {
                           placeholder="e.g. Zerodol-SP, Telma 40, Augmentin 625, Dolo 650"
                           style={{
                             width: "100%",
-                            padding: "13px 40px 13px 42px",
+                            padding: "13px 48px 13px 42px",
                             fontSize: "14px",
                             borderRadius: "10px",
                             border: "1px solid var(--border)",
@@ -521,7 +634,7 @@ export default function ScanPage() {
                             aria-label="Clear search query"
                             style={{
                               position: "absolute",
-                              right: "12px",
+                              right: "4px",
                               top: "50%",
                               transform: "translateY(-50%)",
                               background: "none",
@@ -530,7 +643,11 @@ export default function ScanPage() {
                               cursor: "pointer",
                               fontSize: "14px",
                               fontWeight: 700,
-                              padding: "4px",
+                              minWidth: "44px",
+                              minHeight: "44px",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
                             }}
                           >
                             ✕
@@ -539,13 +656,14 @@ export default function ScanPage() {
                       </div>
                       <button
                         type="submit"
-                        disabled={!textQuery.trim() || isSubmittingText}
+                        disabled={!isOnline || !textQuery.trim() || isSubmittingText}
                         className="btn-primary"
                         style={{
                           padding: "13px 20px",
                           fontSize: "14px",
-                          opacity: !textQuery.trim() ? 0.55 : 1,
-                          cursor: !textQuery.trim() ? "not-allowed" : "pointer",
+                          minHeight: "44px",
+                          opacity: !isOnline || !textQuery.trim() ? 0.55 : 1,
+                          cursor: !isOnline || !textQuery.trim() ? "not-allowed" : "pointer",
                         }}
                       >
                         Generate Report →
@@ -561,6 +679,7 @@ export default function ScanPage() {
                           <button
                             key={med.name}
                             type="button"
+                            disabled={!isOnline || isSubmittingText}
                             onClick={() => {
                               setTextQuery(med.name);
                               void handleTextSubmit(med.name);
@@ -573,7 +692,8 @@ export default function ScanPage() {
                               border: "1px solid var(--border)",
                               backgroundColor: "var(--surface)",
                               color: "var(--text-primary)",
-                              cursor: "pointer",
+                              cursor: !isOnline ? "not-allowed" : "pointer",
+                              opacity: !isOnline ? 0.55 : 1,
                             }}
                           >
                             {med.name} <span style={{ color: "var(--text-muted)", fontWeight: 500 }}>({med.badge})</span>
@@ -638,11 +758,12 @@ export default function ScanPage() {
                           <button
                             key={cat}
                             type="button"
+                            aria-pressed={sampleCategory === cat}
                             onClick={() => setSampleCategory(cat)}
                             style={{
                               fontSize: "11.5px",
                               fontWeight: 600,
-                              padding: "4px 10px",
+                              padding: "6px 12px",
                               borderRadius: "14px",
                               border: sampleCategory === cat ? "1px solid var(--blue)" : "1px solid var(--border)",
                               backgroundColor: sampleCategory === cat ? "var(--blue)" : "var(--surface)",
@@ -668,6 +789,7 @@ export default function ScanPage() {
                           <button
                             key={sample.name}
                             type="button"
+                            disabled={!isOnline}
                             onClick={() =>
                               void handleSelectDemoSample(
                                 sample.file,
@@ -682,7 +804,8 @@ export default function ScanPage() {
                               borderRadius: "10px",
                               border: "1px solid var(--border)",
                               backgroundColor: "var(--surface)",
-                              cursor: "pointer",
+                              cursor: !isOnline ? "not-allowed" : "pointer",
+                              opacity: !isOnline ? 0.55 : 1,
                               textAlign: "left",
                             }}
                           >
@@ -694,10 +817,17 @@ export default function ScanPage() {
                                 overflow: "hidden",
                                 flexShrink: 0,
                                 border: "1px solid var(--border)",
+                                position: "relative",
                               }}
                             >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={sample.file} alt={sample.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              <Image
+                                src={getSampleThumbPath(sample.file)}
+                                alt={sample.name}
+                                width={38}
+                                height={38}
+                                sizes="38px"
+                                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                              />
                             </div>
                             <div style={{ minWidth: 0, flex: 1 }}>
                               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>

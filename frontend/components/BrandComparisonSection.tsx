@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { IcoCheck, IcoShield, IcoArrow } from "./Icons";
+import { handleTabListKeyDown } from "@/lib/useTabKeyboard";
 
 export const BrandComparisonSection = () => {
   const [selectedPair, setSelectedPair] = useState(0);
@@ -72,11 +73,30 @@ export const BrandComparisonSection = () => {
         </div>
 
         {/* Pair Selector Tabs */}
-        <div style={{ display: "flex", gap: 10, marginBottom: 24, overflowX: "auto", paddingBottom: 6 }}>
+        <div
+          role="tablist"
+          aria-label="Compare sample medicine pairs"
+          onKeyDown={(e) => {
+            const tabIds = pairs.map((_, idx) => String(idx));
+            handleTabListKeyDown(
+              e,
+              tabIds,
+              String(selectedPair),
+              (next) => setSelectedPair(Number(next)),
+              "brand-pair"
+            );
+          }}
+          style={{ display: "flex", gap: 10, marginBottom: 24, overflowX: "auto", paddingBottom: 6 }}
+        >
           {pairs.map((p, idx) => (
             <button
               key={p.title}
+              id={`brand-pair-tab-${idx}`}
               type="button"
+              role="tab"
+              aria-selected={selectedPair === idx}
+              aria-controls={`brand-pair-panel-${idx}`}
+              tabIndex={selectedPair === idx ? 0 : -1}
               onClick={() => setSelectedPair(idx)}
               style={{
                 padding: "9px 16px",
@@ -98,7 +118,13 @@ export const BrandComparisonSection = () => {
         </div>
 
         {/* Tab content */}
-        <div key={selectedPair} className="tab-content-enter">
+        <div
+          key={selectedPair}
+          id={`brand-pair-panel-${selectedPair}`}
+          role="tabpanel"
+          aria-labelledby={`brand-pair-tab-${selectedPair}`}
+          className="tab-content-enter"
+        >
           {/* Savings & Clinical Delta Strip */}
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
             <div style={{ padding: "5px 12px", borderRadius: 6, background: "var(--surface-green)", border: "1px solid var(--border-green)", color: "var(--green)", fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}>
