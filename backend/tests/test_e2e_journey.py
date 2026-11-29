@@ -137,10 +137,24 @@ def test_e2e_blurry_image_triggers_warning_and_abstention(client: TestClient):
 # 4. Ambiguous / Unrecognized Composition Safe Abstention
 # ============================================================================
 
-def test_e2e_unrecognized_formulation_abstention(client: TestClient):
+def test_e2e_unrecognized_formulation_abstention(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     """Verifies that unreadable or unrecognizable medicine packaging abstains rather than hallucinating."""
+    from app.schemas.ocr import OCRResult
+    from app.services.ocr.mock_engine import MockOCREngine
+
+    def _empty_ocr(self, image_bytes, pil_image=None, np_array=None):
+        return OCRResult(
+            full_text="",
+            lines=[],
+            mean_confidence=0.0,
+            engine_name="mock",
+            engine_version="1.0-empty",
+            execution_time_ms=1,
+        )
+
+    monkeypatch.setattr(MockOCREngine, "extract_text", _empty_ocr)
+
     session_id = "sess_e2e_abstain_002"
-    # Using an empty canvas where OCR finds no medicine tokens
     img_bytes = create_solid_image_bytes(width=100, height=100)
 
     res = client.post(
@@ -152,10 +166,10 @@ def test_e2e_unrecognized_formulation_abstention(client: TestClient):
     analysis_id = res.json()["analysis_id"]
 
     report = client.get(f"/api/v1/analyses/{analysis_id}", headers={"X-Session-ID": session_id}).json()
-    # Zero-hallucination constraint: Never invent ingredients when none are detected
-    if len(report["active_ingredients"]) == 0:
-        assert report["status"] == "unverified"
-        assert report["confidence"]["identity_confidence"] == 0.0
+    # Zero-hallucination constraint: Strictly assert empty ingredients & unable_to_verify (never silently skip)
+    assert len(report["active_ingredients"]) == 0
+    assert report["status"] == "unable_to_verify"
+    assert report["confidence"]["identity_confidence"] == 0.0
 
 
 # ============================================================================

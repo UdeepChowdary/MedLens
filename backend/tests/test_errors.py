@@ -1,10 +1,19 @@
 """Tests for domain error handling and structured error responses."""
 
+import io
+from PIL import Image
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_application
 from app.services.analysis_service import AnalysisPipelineService
+
+
+def _valid_png_bytes() -> bytes:
+    img = Image.new("RGB", (120, 80), color=(255, 255, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
 
 
 def test_404_error_structure(client: TestClient) -> None:
@@ -31,12 +40,23 @@ def test_upload_rejects_unsupported_format(client: TestClient) -> None:
     assert "Unsupported file format" in data["message"]
 
 
-def test_valid_image_upload_accepted(client: TestClient) -> None:
-    """Verifies that well-formed image payload returns 202 Accepted with analysis ID."""
-    fake_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
+def test_corrupt_image_upload_rejected_with_400(client: TestClient) -> None:
+    """Verifies corrupt header-only PNG payloads are rejected cleanly with 400 rather than returning 202."""
+    corrupt_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
     response = client.post(
         "/api/v1/analyses",
-        files={"file": ("label.png", fake_png, "image/png")},
+        files={"file": ("corrupt.png", corrupt_png, "image/png")},
+    )
+    assert response.status_code == 400
+    data = response.json()
+    assert data["error_code"] == "ERR_IMAGE_VALIDATION_FAILED"
+
+
+def test_valid_image_upload_accepted(client: TestClient) -> None:
+    """Verifies that well-formed image payload returns 202 Accepted with analysis ID."""
+    response = client.post(
+        "/api/v1/analyses",
+        files={"file": ("label.png", _valid_png_bytes(), "image/png")},
     )
     assert response.status_code == 202
     data = response.json()
@@ -52,12 +72,11 @@ def test_unexpected_server_crash_propagates_to_500_not_202(monkeypatch: pytest.M
     monkeypatch.setattr(AnalysisPipelineService, "process_image", _crash)
 
     app = create_application()
-    local_client = TestClient(app, raise_server_exceptions=False, headers={"X-OCR-Engine": "mock"})
-    fake_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
-    response = local_client.post(
-        "/api/v1/analyses",
-        files={"file": ("label.png", fake_png, "image/png")},
-    )
+    with TestClient(app, raise_server_exceptions=False, headers={"X-OCR-Engine": "mock"}) as local_client:
+        response = local_client.post(
+            "/api/v1/analyses",
+            files={"file": ("label.png", _valid_png_bytes(), "image/png")},
+        )
     assert response.status_code == 500
     body = response.json()
     assert body["error_code"] == "ERR_INTERNAL_SERVER_ERROR"

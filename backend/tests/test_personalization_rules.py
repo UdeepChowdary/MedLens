@@ -68,3 +68,53 @@ def test_metformin_renal_and_paracetamol_liver_offline():
     )
     assert para_res.overall_safety_rating == "high_risk"
     assert "2,000 mg" in para_res.condition_matches[0].clinical_note
+
+
+def test_sulfa_cross_reactivity_and_fluoroquinolone_caution_offline():
+    """Sulfa allergies must flag Glimepiride and fluoroquinolones must contraindicate myasthenia offline."""
+    service = PersonalizationService()
+
+    sulfa_res = service.personalize(
+        PersonalizeRequest(
+            product_name="Glycomet-GP 1",
+            active_ingredients=["Glimepiride", "Metformin"],
+            user_allergies=["Sulfa"],
+        )
+    )
+    assert sulfa_res.overall_safety_rating == "high_risk"
+    assert sulfa_res.allergy_matches[0].severity == "high"
+    assert "sulfonamide" in sulfa_res.allergy_matches[0].explanation.lower()
+
+    fq_res = service.personalize(
+        PersonalizeRequest(
+            product_name="Ciplox 500",
+            active_ingredients=["Ciprofloxacin"],
+            user_conditions=["Myasthenia Gravis"],
+        )
+    )
+    assert fq_res.overall_safety_rating == "contraindicated"
+    assert fq_res.condition_matches[0].compatibility == "contraindicated"
+
+
+def test_metformin_ckd_strictly_contraindicated_and_syrup_precautions():
+    """Metformin + kidney disease must return contraindicated overall; syrups must not emit tablet-crushing advice."""
+    service = PersonalizationService()
+    met_res = service.personalize(
+        PersonalizeRequest(
+            product_name="Glycomet 500",
+            active_ingredients=["Metformin"],
+            user_conditions=["Chronic Kidney Disease"],
+        )
+    )
+    assert met_res.overall_safety_rating == "contraindicated"
+
+    syrup_res = service.personalize(
+        PersonalizeRequest(
+            product_name="Benadryl Cough Syrup",
+            active_ingredients=["Diphenhydramine"],
+            dosages=["10 ml"],
+        )
+    )
+    joined_precautions = " ".join(syrup_res.personalized_precautions).lower()
+    assert "shake well" in joined_precautions
+    assert "gastro-resistant coated tablets" not in joined_precautions

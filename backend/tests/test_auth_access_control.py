@@ -447,4 +447,23 @@ def test_public_cert_verification_runs_without_firebase_admin(monkeypatch):
     assert exc_info.value.status_code == 401
 
 
+def test_production_x_session_id_isolated_from_firebase_uid(monkeypatch):
+    """In non-local environments, opaque X-Session-ID cannot spoof a verified Firebase UID."""
+    import app.core.auth as auth_mod
+
+    monkeypatch.setattr(auth_mod.settings, "ENVIRONMENT", "production")
+    spoofed = get_current_session(x_session_id="victimFirebaseUid123456")
+    assert spoofed == "anon:victimFirebaseUid123456"
+    assert spoofed != "victimFirebaseUid123456"
+
+
+def test_unassigned_feedback_access_forbidden():
+    """Feedback documents without an owning session_id must be rejected on ownership check."""
+    import app.core.auth as auth_mod
+
+    with pytest.raises(HTTPException) as exc_info:
+        auth_mod.verify_feedback_ownership({"id": "fb-legacy", "session_id": None}, "session-caller-123")
+    assert exc_info.value.status_code == 403
+
+
 

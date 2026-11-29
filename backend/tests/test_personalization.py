@@ -64,9 +64,52 @@ def test_verify_gemini_key_empty():
     assert "empty" in res.message
 
 
-def test_verify_gemini_key_invalid():
-    """Invalid dummy key returns clean user-facing failure message."""
+def test_verify_gemini_key_invalid(monkeypatch):
+    """Invalid dummy key returns clean user-facing failure message without external network calls."""
+    from google import genai
+
+    class RejectingModels:
+        def generate_content(self, **_kwargs):
+            raise ValueError("400 API_KEY_INVALID: API key not valid")
+
+    class RejectingClient:
+        def __init__(self, api_key: str):
+            self.models = RejectingModels()
+
+    monkeypatch.setattr(genai, "Client", RejectingClient)
+
     service = PersonalizationService()
     res = service.verify_gemini_key("invalid_dummy_gemini_key_12345")
     assert res.valid is False
-    assert "Invalid Gemini API key" in res.message or "Could not verify" in res.message
+    assert "Invalid Gemini API key" in res.message
+
+
+def test_personalize_with_mocked_gemini_markdown_fences_and_enum_validation(monkeypatch):
+    """Gemini JSON wrapped in markdown fences parses cleanly and unknown ratings clamp safely."""
+    from types import SimpleNamespace
+    from google import genai
+
+    class FencedModels:
+        def generate_content(self, **_kwargs):
+            return SimpleNamespace(
+                text='```json\n{"overall_safety_rating": "CAUTION", "executive_summary": "Monitor closely.", "allergy_matches": [{"allergen": "Sulfa", "severity": "unexpected_val", "reaction_type": "Class", "explanation": "Sulfonamide moiety caution."}], "condition_matches": [], "personalized_precautions": ["Monitor glucose."], "tailored_dosage_advice": "With breakfast.", "questions_for_doctor": ["Check kidney function?"]}\n```'
+            )
+
+    class FencedClient:
+        def __init__(self, api_key: str):
+            self.models = FencedModels()
+
+    monkeypatch.setattr(genai, "Client", FencedClient)
+
+    service = PersonalizationService()
+    res = service.personalize(
+        PersonalizeRequest(
+            product_name="Glycomet-GP 1",
+            active_ingredients=["Glimepiride", "Metformin"],
+            user_allergies=["Sulfa"],
+            gemini_api_key="AIzaSyFakeKey123456",
+        )
+    )
+    assert res.is_ai_enhanced is True
+    assert res.overall_safety_rating == "caution"
+    assert res.allergy_matches[0].severity == "moderate"

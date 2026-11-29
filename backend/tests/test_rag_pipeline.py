@@ -233,3 +233,24 @@ def test_expanded_indian_monograph_rag_retrieval():
     assert len(res_clop.retrieved_chunks) > 0
     assert any("Clopidogrel" in c.medicine_name for c in res_clop.retrieved_chunks)
 
+
+def test_out_of_domain_rag_query_abstains():
+    """Verify completely unindexed topics (e.g. Warfarin) abstain cleanly above similarity threshold."""
+    rag_service = ClinicalRAGService()
+    res = rag_service.query_rag(RAGQueryRequest(query="Warfarin INR vitamin K reversal", top_k=3))
+    assert res.retrieved_chunks == []
+    assert "No relevant clinical monograph passages found" in res.answer
+
+
+@pytest.mark.asyncio
+async def test_rag_aquery_db_synonym_recall(db_session):
+    """Verify aquery_rag syncs full DB catalog with IngredientAlias synonyms (Acetaminophen -> Paracetamol)."""
+    rag_service = ClinicalRAGService()
+    res = await rag_service.aquery_rag(
+        RAGQueryRequest(query="Acetaminophen hepatotoxicity maximum daily dose", top_k=5),
+        db_session=db_session,
+    )
+    assert len(res.retrieved_chunks) > 0
+    assert any("Paracetamol" in c.medicine_name or "Dolo" in c.medicine_name for c in res.retrieved_chunks)
+    assert len(clinical_vector_store.chunks) > 10
+

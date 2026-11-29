@@ -158,3 +158,77 @@ async def test_dietary_query_does_not_treat_food_as_drug():
         assert "search_medicine_database" in tool_names
         assert "get_monograph_safety" in tool_names
         assert all("food" not in str(tc.tool_args).lower() for tc in res.tool_calls)
+
+
+@pytest.mark.asyncio
+async def test_major_db_interaction_and_no_intra_product_leak_or_self_interaction():
+    """Verify MAJOR DB interactions alert properly, Augmentin+Cetirizine doesn't leak FDC pair, and Dolo 650 doesn't self-interact."""
+    async with async_session_factory() as session:
+        agent = ClinicalAgentService(session)
+
+        # 1. Seeded MAJOR interaction must trigger High Interaction Risk Alert (not "No direct severe interaction found")
+        res_major = await agent.query_agent(
+            AgentQueryRequest(user_query="Can I combine Clopidogrel and Omeprazole?")
+        )
+        assert "Clinical Safety Alert" in res_major.answer
+        assert "MAJOR" in res_major.answer
+        assert "CYP2C19" in res_major.answer
+
+        # 2. Single drug Dolo 650 inquiry must not match both "Dolo" and "Dolo 650" into self-interaction
+        res_single = await agent.query_agent(
+            AgentQueryRequest(user_query="What is in Dolo 650?", current_product="Dolo 650")
+        )
+        assert all(tc.tool_name != "check_drug_interaction" for tc in res_single.tool_calls)
+
+        # 3. Fixed-dose combo Augmentin 625 Duo + unrelated Cetirizine must NOT leak Amoxicillin+Clavulanic internal pair
+        res_fdc = await check_drug_interaction(session, "Augmentin 625 Duo", "Cetirizine")
+        assert res_fdc["interaction_found"] is False
+
+        # 4. Non-Paracetamol duplicate therapy must not quote Paracetamol hepatotoxicity
+        res_dup_met = await check_drug_interaction(session, "Glycomet 500", "Metformin")
+        assert res_dup_met["interaction_found"] is True
+        assert res_dup_met["risk_type"] == "DUPLICATE_THERAPY"
+        assert "Paracetamol" not in res_dup_met["clinical_warning"]
+
+
+@pytest.mark.asyncio
+async def test_clinical_agent_max_tool_turns_guard_and_unknown_tool_recovery(monkeypatch: pytest.MonkeyPatch):
+    """Verify MAX_TOOL_TURNS terminates infinite tool loops and unknown tool calls recover cleanly."""
+    async with async_session_factory() as session:
+        agent = ClinicalAgentService(session)
+
+        class RunawayModels:
+            def __init__(self):
+                self.calls = 0
+
+            async def generate_content(self, **kwargs):
+                self.calls += 1
+                config = kwargs.get("config")
+                # Final synthesis turn passes config without tools
+                if not getattr(config, "tools", None):
+                    return SimpleNamespace(function_calls=None, text="Final bounded synthesis after turn budget.")
+                if self.calls == 1:
+                    return SimpleNamespace(
+                        function_calls=[SimpleNamespace(name="nonexistent_tool", args={"foo": "bar"})],
+                        text=None,
+                    )
+                return SimpleNamespace(
+                    function_calls=[SimpleNamespace(name="search_medicine_database", args={"query": "Dolo 650"})],
+                    text=None,
+                )
+
+        class RunawayClient:
+            def __init__(self, api_key: str):
+                self.aio = SimpleNamespace(models=RunawayModels())
+                self.models = SimpleNamespace()
+
+        monkeypatch.setattr(genai, "Client", RunawayClient)
+        req = AgentQueryRequest(
+            user_query="Check Dolo 650 repeatedly",
+            gemini_api_key="AIzaSyFakeLoopGuardKey12345",
+        )
+        res = await agent.query_agent(req)
+        assert res.is_ai_powered is True
+        assert len(res.tool_calls) == agent.MAX_TOOL_TURNS
+        assert "error" in res.tool_calls[0].tool_result
+        assert "Final bounded synthesis" in res.answer

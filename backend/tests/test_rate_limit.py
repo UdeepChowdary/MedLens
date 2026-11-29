@@ -1,11 +1,12 @@
 """Unit and integration tests for lightweight in-memory sliding-window rate limiting."""
 
+import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core import rate_limit as rate_limit_module
 from app.core.config import settings
-from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.rate_limit import RedisSlidingWindowBackend, SlidingWindowRateLimiter
 
 
 def test_sliding_window_limiter_enforcement_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -205,3 +206,92 @@ def test_streaming_endpoint_includes_rate_limit_headers_and_429(
     assert int(res_2.headers["retry-after"]) >= 1
     assert res_2.headers.get("x-ratelimit-limit") == "1"
     assert res_2.headers.get("x-ratelimit-remaining") == "0"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_rate_limit_burst() -> None:
+    """Verifies simultaneous async bursts enforce exact atomic window capacity."""
+    limiter = SlidingWindowRateLimiter(window_seconds=60.0, max_buckets=100)
+
+    async def _hit() -> bool:
+        allowed, _, _ = await asyncio.to_thread(limiter.check, "burst:10.0.0.1", 4)
+        return allowed
+
+    results = await asyncio.gather(*[_hit() for _ in range(10)])
+    assert sum(1 for r in results if r) == 4
+    assert sum(1 for r in results if not r) == 6
+
+
+@pytest.mark.asyncio
+async def test_redis_rate_limiter_cross_worker_quota() -> None:
+    """Verifies two independent RedisSlidingWindowBackend workers enforce one shared ZSET quota."""
+    shared_zsets: dict[str, dict[str, float]] = {}
+
+    class FakePipeline:
+        def __init__(self):
+            self._ops = []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def zremrangebyscore(self, key: str, min_score: float, max_score: float):
+            self._ops.append(("zrem", key, min_score, max_score))
+
+        def zcard(self, key: str):
+            self._ops.append(("zcard", key))
+
+        def zrange(self, key: str, start: int, end: int, withscores: bool = False):
+            self._ops.append(("zrange", key, start, end, withscores))
+
+        def zadd(self, key: str, mapping: dict[str, float]):
+            self._ops.append(("zadd", key, mapping))
+
+        def pexpire(self, key: str, _ms: int):
+            self._ops.append(("pexpire", key))
+
+        async def execute(self):
+            out = []
+            for op in self._ops:
+                kind = op[0]
+                key = op[1]
+                zset = shared_zsets.setdefault(key, {})
+                if kind == "zrem":
+                    _, _, min_s, max_s = op
+                    removed = 0
+                    for m in [k for k, v in zset.items() if min_s <= v <= max_s]:
+                        del zset[m]
+                        removed += 1
+                    out.append(removed)
+                elif kind == "zcard":
+                    out.append(len(zset))
+                elif kind == "zrange":
+                    ordered = sorted(zset.items(), key=lambda kv: kv[1])
+                    out.append(ordered[:1])
+                elif kind == "zadd":
+                    zset.update(op[2])
+                    out.append(len(op[2]))
+                elif kind == "pexpire":
+                    out.append(True)
+            self._ops.clear()
+            return out
+
+    class FakeRedisClient:
+        def pipeline(self, transaction: bool = True):
+            return FakePipeline()
+
+    fake_client = FakeRedisClient()
+    worker_a = RedisSlidingWindowBackend("redis://fake:6379/0")
+    worker_b = RedisSlidingWindowBackend("redis://fake:6379/0")
+    worker_a._client = fake_client
+    worker_b._client = fake_client
+
+    r1 = await worker_a.check("ai:1.2.3.4", limit=2)
+    r2 = await worker_b.check("ai:1.2.3.4", limit=2)
+    r3 = await worker_a.check("ai:1.2.3.4", limit=2)
+
+    assert r1 == (True, 1, 0)
+    assert r2 == (True, 0, 0)
+    assert r3 is not None and r3[0] is False and r3[2] >= 1

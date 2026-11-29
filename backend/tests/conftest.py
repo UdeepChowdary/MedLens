@@ -45,6 +45,13 @@ def client() -> TestClient:
         yield test_client
 
 
+@pytest.fixture(scope="session")
+def raw_client() -> TestClient:
+    """Un-mocked synchronous test client (no X-OCR-Engine override) for real OCR evaluation."""
+    with TestClient(fastapi_app) as test_client:
+        yield test_client
+
+
 @pytest.fixture
 async def db_session() -> AsyncSession:
     """Async session fixture for repository tests."""

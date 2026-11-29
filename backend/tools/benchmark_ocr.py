@@ -17,6 +17,7 @@ import hashlib
 import io
 import json
 import logging
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -111,12 +112,22 @@ def calculate_wer(reference: str, hypothesis: str, normalize: bool = False) -> f
     return float(dist / len(ref_words))
 
 
+def compute_token_recall(reference: str, hypothesis: str) -> float:
+    """Computes normalized alphanumeric word-token recall of hypothesis against reference."""
+    ref_tokens = set(re.findall(r"[a-z0-9]+", reference.lower()))
+    if not ref_tokens:
+        return 1.0
+    hyp_tokens = set(re.findall(r"[a-z0-9]+", hypothesis.lower()))
+    return float(len(ref_tokens & hyp_tokens) / len(ref_tokens))
+
+
 def compute_text_metrics(reference: str, hypothesis: str) -> Dict[str, Any]:
     """Computes comprehensive OCR transcription fidelity metrics."""
     raw_cer = calculate_cer(reference, hypothesis, normalize=False)
     raw_wer = calculate_wer(reference, hypothesis, normalize=False)
     norm_cer = calculate_cer(reference, hypothesis, normalize=True)
     norm_wer = calculate_wer(reference, hypothesis, normalize=True)
+    token_recall = compute_token_recall(reference, hypothesis)
 
     ref_words = reference.split()
     hyp_words = hypothesis.split()
@@ -126,6 +137,7 @@ def compute_text_metrics(reference: str, hypothesis: str) -> Dict[str, Any]:
         "raw_wer": round(raw_wer, 4),
         "normalized_cer": round(norm_cer, 4),
         "normalized_wer": round(norm_wer, 4),
+        "token_recall": round(token_recall, 4),
         "exact_match_raw": reference.strip() == hypothesis.strip(),
         "exact_match_normalized": " ".join(ref_words).lower() == " ".join(hyp_words).lower(),
         "reference_char_count": len(reference),
@@ -448,6 +460,7 @@ def run_ocr_benchmark(
             raw_wers = [r.metrics["raw_wer"] for r in successful]
             norm_cers = [r.metrics["normalized_cer"] for r in successful]
             norm_wers = [r.metrics["normalized_wer"] for r in successful]
+            recalls = [r.metrics["token_recall"] for r in successful]
             latencies = [r.latency_ms for r in successful]
 
             agg = {
@@ -458,6 +471,7 @@ def run_ocr_benchmark(
                 "mean_raw_wer": round(sum(raw_wers) / len(raw_wers), 4),
                 "mean_normalized_cer": round(sum(norm_cers) / len(norm_cers), 4),
                 "mean_normalized_wer": round(sum(norm_wers) / len(norm_wers), 4),
+                "mean_token_recall": round(sum(recalls) / len(recalls), 4),
                 "mean_latency_ms": int(sum(latencies) / len(latencies)),
             }
         else:
@@ -570,6 +584,44 @@ def render_markdown_ocr_benchmark(summary: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def evaluate_quality_gates(
+    summary: Dict[str, Any],
+    fail_under_recall: Optional[float] = None,
+    max_cer: Optional[float] = None,
+) -> List[str]:
+    """Checks OCR benchmark summary against minimum token-recall and max-CER CI gates."""
+    if fail_under_recall is None and max_cer is None:
+        return []
+
+    failures: List[str] = []
+    if summary.get("status") != "COMPLETED":
+        failures.append(f"Benchmark status is '{summary.get('status')}', expected 'COMPLETED'.")
+        return failures
+
+    evaluated_any = False
+    for eng_name, res in summary.get("per_engine_results", {}).items():
+        if res.get("status") != "COMPLETED":
+            continue
+        agg = res.get("aggregate_metrics", {})
+        if agg.get("images_evaluated", 0) <= 0:
+            continue
+        evaluated_any = True
+        recall = float(agg.get("mean_token_recall", 0.0))
+        cer = float(agg.get("mean_normalized_cer", 1.0))
+        if fail_under_recall is not None and recall < fail_under_recall:
+            failures.append(
+                f"Engine '{eng_name}' mean_token_recall={recall:.4f} < required {fail_under_recall:.4f}"
+            )
+        if max_cer is not None and cer > max_cer:
+            failures.append(
+                f"Engine '{eng_name}' mean_normalized_cer={cer:.4f} > max allowed {max_cer:.4f}"
+            )
+
+    if not evaluated_any:
+        failures.append("No OCR engine evaluated any eligible images.")
+    return failures
+
+
 # ============================================================================
 # CLI Main
 # ============================================================================
@@ -582,6 +634,8 @@ def main():
     parser.add_argument("--split", default="test", help="Target split: 'test', 'val', or 'all_verified'")
     parser.add_argument("--engines", nargs="+", default=["paddleocr", "tesseract"], help="Engines to benchmark")
     parser.add_argument("--skip-preprocessing", action="store_true", help="Disable OpenCV image preprocessing")
+    parser.add_argument("--fail-under-recall", type=float, default=None, help="Fail with exit 1 if mean token recall is below threshold")
+    parser.add_argument("--max-cer", type=float, default=None, help="Fail with exit 1 if mean normalized CER exceeds threshold")
     parser.add_argument("--output-json", default=None, help="Path to write JSON benchmark summary")
     parser.add_argument("--output-md", default=None, help="Path to write Markdown benchmark report")
     args = parser.parse_args()
@@ -622,6 +676,16 @@ def main():
         print(f"Saved benchmark Markdown to {out_md}")
     else:
         print("\n" + md_report)
+
+    gate_failures = evaluate_quality_gates(
+        summary,
+        fail_under_recall=args.fail_under_recall,
+        max_cer=args.max_cer,
+    )
+    if gate_failures:
+        for failure in gate_failures:
+            logger.error("OCR Quality Gate Failed: %s", failure)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

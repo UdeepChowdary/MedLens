@@ -17,7 +17,9 @@ from tools.benchmark_ocr import (
     levenshtein_distance,
     calculate_cer,
     calculate_wer,
+    compute_token_recall,
     compute_text_metrics,
+    evaluate_quality_gates,
     is_eligible_real_packaging_annotation,
     load_benchmark_candidates,
     run_ocr_benchmark,
@@ -275,4 +277,34 @@ def test_synthetic_test_fixture_execution(tmp_path: Path):
     assert "dummy_test_ocr" in md
     assert "READY" in md
     assert "Methodological Disclaimers" in md
+
+
+def test_token_recall_and_quality_gates():
+    """Verifies normalized token recall calculation and recall/CER quality-gate checks."""
+    recall = compute_token_recall("Dolo 650 Paracetamol 650 mg", "Dolo 650 Porocetamol 650 mg")
+    assert recall == pytest.approx(0.75, abs=1e-4)
+
+    passing_summary = {
+        "status": "COMPLETED",
+        "per_engine_results": {
+            "tesseract": {
+                "status": "COMPLETED",
+                "aggregate_metrics": {
+                    "images_evaluated": 5,
+                    "mean_token_recall": 0.90,
+                    "mean_normalized_cer": 0.12,
+                },
+            }
+        },
+    }
+    assert evaluate_quality_gates(passing_summary, fail_under_recall=0.85, max_cer=0.25) == []
+
+    recall_fail = evaluate_quality_gates(passing_summary, fail_under_recall=0.95, max_cer=0.25)
+    assert len(recall_fail) == 1 and "mean_token_recall" in recall_fail[0]
+
+    cer_fail = evaluate_quality_gates(passing_summary, fail_under_recall=0.85, max_cer=0.10)
+    assert len(cer_fail) == 1 and "mean_normalized_cer" in cer_fail[0]
+
+    unavailable_fail = evaluate_quality_gates({"status": "ENGINES_UNAVAILABLE"}, fail_under_recall=0.85)
+    assert len(unavailable_fail) == 1 and "ENGINES_UNAVAILABLE" in unavailable_fail[0]
 

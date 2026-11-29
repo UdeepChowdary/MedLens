@@ -16,3 +16,8 @@ dependencies = [
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "ocr_real: real un-mocked OCR evaluation against sample packaging images",
+    "postgres: PostgreSQL migration and database integration checks",
+    "slow: long-running evaluation or container integration checks",
+]

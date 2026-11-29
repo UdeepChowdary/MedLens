@@ -1,0 +1,151 @@
+{
+  "schema_version": "1.0.0",
+  "samples_dir": "frontend/public/samples",
+  "description": "Ground truth manifest for all 18 curated medicine packaging photos in frontend/public/samples/ verified against seed.py.",
+  "samples": [
+    {
+      "file_name": "allegra_120.jpg",
+      "product_id": "allegra-120",
+      "brand_name": "Allegra 120",
+      "expected_ingredients": ["Fexofenadine"],
+      "expected_strengths": ["120 mg"],
+      "expected_ocr_tokens": ["allegra", "120", "fexofenadine"]
+    },
+    {
+      "file_name": "ascoril_d_plus.jpg",
+      "product_id": "ascoril-d-plus",
+      "brand_name": "Ascoril-D Plus",
+      "expected_ingredients": ["Dextromethorphan", "Phenylephrine", "Chlorpheniramine"],
+      "expected_strengths": ["10 mg", "5 mg", "2 mg"],
+      "expected_ocr_tokens": ["ascoril", "dextromethorphan", "phenylephrine", "chlorpheniramine"]
+    },
+    {
+      "file_name": "augmentin_625.jpg",
+      "product_id": "augmentin-625",
+      "brand_name": "Augmentin 625 Duo",
+      "expected_ingredients": ["Amoxicillin", "Clavulanic Acid"],
+      "expected_strengths": ["500 mg", "125 mg"],
+      "expected_ocr_tokens": ["augmentin", "625", "amoxicillin", "clavulanic"]
+    },
+    {
+      "file_name": "betaloc_25.jpg",
+      "product_id": "betaloc-25",
+      "brand_name": "Betaloc 25",
+      "expected_ingredients": ["Metoprolol"],
+      "expected_strengths": ["25 mg"],
+      "expected_ocr_tokens": ["betaloc", "25", "metoprolol"]
+    },
+    {
+      "file_name": "ciplox_500.jpg",
+      "product_id": "ciplox-500",
+      "brand_name": "Ciplox 500",
+      "expected_ingredients": ["Ciprofloxacin"],
+      "expected_strengths": ["500 mg"],
+      "expected_ocr_tokens": ["ciplox", "500", "ciprofloxacin"]
+    },
+    {
+      "file_name": "clopilet_75.jpg",
+      "product_id": "clopilet-75",
+      "brand_name": "Clopilet 75",
+      "expected_ingredients": ["Clopidogrel"],
+      "expected_strengths": ["75 mg"],
+      "expected_ocr_tokens": ["clopilet", "75", "clopidogrel"]
+    },
+    {
+      "file_name": "dolo_650.jpg",
+      "product_id": "dolo-650",
+      "brand_name": "Dolo 650",
+      "expected_ingredients": ["Paracetamol"],
+      "expected_strengths": ["650 mg"],
+      "expected_ocr_tokens": ["dolo", "650", "paracetamol"]
+    },
+    {
+      "file_name": "forcan_150.jpg",
+      "product_id": "forcan-150",
+      "brand_name": "Forcan 150",
+      "expected_ingredients": ["Fluconazole"],
+      "expected_strengths": ["150 mg"],
+      "expected_ocr_tokens": ["forcan", "150", "fluconazole"]
+    },
+    {
+      "file_name": "glycomet_gp_1.jpg",
+      "product_id": "glycomet-gp-1",
+      "brand_name": "Glycomet-GP 1",
+      "expected_ingredients": ["Metformin", "Glimepiride"],
+      "expected_strengths": ["500 mg", "1 mg"],
+      "expected_ocr_tokens": ["glycomet", "metformin", "glimepiride"]
+    },
+    {
+      "file_name": "meftal_spas.jpg",
+      "product_id": "meftal-spas",
+      "brand_name": "Meftal-Spas",
+      "expected_ingredients": ["Mefenamic Acid", "Dicyclomine"],
+      "expected_strengths": ["250 mg", "10 mg"],
+      "expected_ocr_tokens": ["meftal", "mefenamic", "dicyclomine"]
+    },
+    {
+      "file_name": "oflox_oz.jpg",
+      "product_id": "oflox-oz",
+      "brand_name": "Oflox-OZ",
+      "expected_ingredients": ["Ofloxacin", "Ornidazole"],
+      "expected_strengths": ["200 mg", "500 mg"],
+      "expected_ocr_tokens": ["oflox", "ofloxacin", "ornidazole"]
+    },
+    {
+      "file_name": "pan_40.jpg",
+      "product_id": "pan-40",
+      "brand_name": "Pan 40",
+      "expected_ingredients": ["Pantoprazole"],
+      "expected_strengths": ["40 mg"],
+      "expected_ocr_tokens": ["pan", "40", "pantoprazole"]
+    },
+    {
+      "file_name": "sinarest_af.jpg",
+      "product_id": "sinarest-af",
+      "brand_name": "Sinarest-AF Syrup",
+      "expected_ingredients": ["Phenylephrine", "Chlorpheniramine", "Sodium Citrate"],
+      "expected_strengths": ["5 mg", "2 mg", "60 mg"],
+      "expected_ocr_tokens": ["sinarest", "phenylephrine", "chlorpheniramine"]
+    },
+    {
+      "file_name": "telma_40.jpg",
+      "product_id": "telma-40",
+      "brand_name": "Telma 40",
+      "expected_ingredients": ["Telmisartan"],
+      "expected_strengths": ["40 mg"],
+      "expected_ocr_tokens": ["telma", "40", "telmisartan"]
+    },
+    {
+      "file_name": "telma_am.jpg",
+      "product_id": "telma-am",
+      "brand_name": "Telma-AM",
+      "expected_ingredients": ["Telmisartan", "Amlodipine"],
+      "expected_strengths": ["40 mg", "5 mg"],
+      "expected_ocr_tokens": ["telma", "telmisartan", "amlodipine"]
+    },
+    {
+      "file_name": "thyronorm_25.jpg",
+      "product_id": "thyronorm-25",
+      "brand_name": "Thyronorm 25mcg",
+      "expected_ingredients": ["Levothyroxine"],
+      "expected_strengths": ["25 mcg"],
+      "expected_ocr_tokens": ["thyronorm", "25", "thyroxine"]
+    },
+    {
+      "file_name": "voveran_50.jpg",
+      "product_id": "voveran-50",
+      "brand_name": "Voveran 50",
+      "expected_ingredients": ["Diclofenac"],
+      "expected_strengths": ["50 mg"],
+      "expected_ocr_tokens": ["voveran", "50", "diclofenac"]
+    },
+    {
+      "file_name": "zerodol_sp.jpg",
+      "product_id": "zerodol-sp",
+      "brand_name": "Zerodol-SP",
+      "expected_ingredients": ["Aceclofenac", "Paracetamol", "Serratiopeptidase"],
+      "expected_strengths": ["100 mg", "325 mg", "15 mg"],
+      "expected_ocr_tokens": ["zerodol", "aceclofenac", "paracetamol", "serratiopeptidase"]
+    }
+  ]
+}
