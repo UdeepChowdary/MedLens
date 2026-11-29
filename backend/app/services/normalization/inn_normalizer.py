@@ -284,14 +284,22 @@ def build_alias_map_from_db_records(alias_records) -> dict:
     """
     Builds the in-memory alias lookup map from database IngredientAlias records.
     Call this at application startup or on first request.
-    
-    alias_records: list of IngredientAlias ORM objects with .normalized_alias, 
+
+    alias_records: list of IngredientAlias ORM objects with .normalized_alias,
                    .ingredient.preferred_name, .ingredient_id
     Returns: {normalized_alias: (preferred_name, ingredient_id)}
     """
-    alias_map = {}
+    alias_map = dict(DEFAULT_ALIAS_MAP)
     for record in alias_records:
+        if not getattr(record, "ingredient", None):
+            continue
+        pref_name = record.ingredient.preferred_name
+        ing_id = record.ingredient_id
         key = record.normalized_alias.lower().strip()
-        alias_map[key] = (record.ingredient.preferred_name, record.ingredient_id)
+        if key:
+            alias_map[key] = (pref_name, ing_id)
+        pref_key = pref_name.lower().strip()
+        if pref_key:
+            alias_map[pref_key] = (pref_name, ing_id)
     return alias_map
 

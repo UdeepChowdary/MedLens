@@ -1,7 +1,7 @@
 """Repository handling Product and ProductIngredient database queries."""
 
 from typing import List, Optional
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -45,13 +45,14 @@ class ProductRepository:
     async def search(self, query: str, limit: int = 10) -> List[Product]:
         """Performs case-insensitive search on brand names and active ingredient names."""
         from app.models.product import Ingredient
+        escaped = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         stmt = (
             select(Product)
             .outerjoin(Product.compositions)
             .outerjoin(ProductIngredient.ingredient)
             .where(
-                (Product.brand_name.ilike(f"%{query}%"))
-                | (Ingredient.preferred_name.ilike(f"%{query}%"))
+                (Product.brand_name.ilike(f"%{escaped}%", escape="\\"))
+                | (Ingredient.preferred_name.ilike(f"%{escaped}%", escape="\\"))
             )
             .options(
                 selectinload(Product.compositions).selectinload(ProductIngredient.ingredient)
@@ -69,6 +70,44 @@ class ProductRepository:
             select(ClinicalInformation)
             .where(ClinicalInformation.subject_id.in_(subject_ids))
             .options(selectinload(ClinicalInformation.source))
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def find_matching_candidates(
+        self,
+        tokens: List[str],
+        ingredient_ids: Optional[List[str]] = None,
+        limit: int = 25,
+    ) -> List[Product]:
+        """Indexed candidate lookup by brand tokens or linked ingredient IDs (avoids full-table scan)."""
+        conditions = []
+        seen_tokens = set()
+        for raw_tok in tokens:
+            tok = raw_tok.strip()
+            if len(tok) < 3 or tok.lower() in seen_tokens:
+                continue
+            seen_tokens.add(tok.lower())
+            escaped = tok.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            conditions.append(Product.brand_name.ilike(f"%{escaped}%", escape="\\"))
+            if len(seen_tokens) >= 12:
+                break
+
+        if ingredient_ids:
+            conditions.append(ProductIngredient.ingredient_id.in_(ingredient_ids))
+
+        if not conditions:
+            return []
+
+        stmt = (
+            select(Product)
+            .outerjoin(Product.compositions)
+            .where(or_(*conditions))
+            .options(
+                selectinload(Product.compositions).selectinload(ProductIngredient.ingredient)
+            )
+            .distinct()
+            .limit(limit)
         )
         result = await self.session.execute(stmt)
         return list(result.scalars().all())

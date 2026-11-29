@@ -25,10 +25,22 @@ class AnalysisCreateResponse(BaseModel):
     """Initial response returned upon image ingestion."""
     analysis_id: str = Field(description="Unique UUID tracking this analysis.")
     status: str = Field(default="received", description="Initial job lifecycle state.")
+    stage: str = Field(default="received", description="Pipeline stage name.")
+    progress_pct: int = Field(default=0, ge=0, le=100, description="Completion percentage.")
     created_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat(),
         description="ISO-8601 creation timestamp."
     )
+
+
+class AnalysisStatusResponse(BaseModel):
+    """Lightweight status payload for async scan polling and SSE progress tracking."""
+    analysis_id: str = Field(description="Unique UUID tracking this analysis.")
+    status: str = Field(description="Overall verification or job status.")
+    stage: str = Field(description="Current pipeline stage (received, preprocessing, ocr, grounding, completed, failed).")
+    progress_pct: int = Field(ge=0, le=100, description="Progress percentage (0-100).")
+    message: str = Field(description="Human-readable progress description.")
+    error_detail: Optional[str] = Field(default=None, description="Error summary if stage failed.")
 
 
 class AnalysisResponse(BaseModel):

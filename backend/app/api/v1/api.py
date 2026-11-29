@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 from app.api.v1.endpoints import (
+    account,
     health,
     analyses,
     products,
@@ -20,3 +21,4 @@ api_router.include_router(comparisons.router, prefix="/comparisons", tags=["Comp
 api_router.include_router(interactions.router, prefix="/interactions", tags=["Interactions"])
 api_router.include_router(personalization.router, prefix="/personalize", tags=["Personalization"])
 api_router.include_router(feedback.router, prefix="/feedback", tags=["NoSQL Feedback (MongoDB)"])
+api_router.include_router(account.router, prefix="/account", tags=["Account & Privacy"])

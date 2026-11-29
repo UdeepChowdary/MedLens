@@ -39,12 +39,14 @@ class PreprocessedImage:
         quality: ImageQualityReport,
         pil_image: Image.Image,
         np_array: np.ndarray,
+        binary_array: Optional[np.ndarray] = None,
     ):
         self.raw_bytes = raw_bytes
         self.processed_bytes = processed_bytes
         self.quality = quality
         self.pil_image = pil_image
         self.np_array = np_array
+        self.binary_array = binary_array
 
     def __repr__(self) -> str:
         return (
@@ -155,15 +157,95 @@ class ImagePreprocessor:
         return float(np.std(gray_array))
 
     def enhance_contrast(self, image: Image.Image) -> Image.Image:
-        """Applies adaptive auto-contrast and mild sharpening for OCR readability."""
+        """Applies glare suppression, CLAHE local contrast, and mild sharpening for OCR readability."""
         try:
-            # Auto-contrast cuts off 1% of the darkest and lightest pixels to normalize dynamic range
-            contrasted = ImageOps.autocontrast(image, cutoff=1)
-            # Apply slight contrast boost (1.1x) to make foil-embossed text pop
+            rgb_arr = np.array(image.convert("RGB"))
+            glare_free = self.suppress_specular_glare(rgb_arr)
+            enhanced_arr = self.apply_clahe_rgb(glare_free)
+            contrasted = ImageOps.autocontrast(Image.fromarray(enhanced_arr), cutoff=1)
             enhancer = ImageEnhance.Contrast(contrasted)
-            return enhancer.enhance(1.15)
+            return enhancer.enhance(1.1)
         except Exception:
-            return image
+            try:
+                contrasted = ImageOps.autocontrast(image, cutoff=1)
+                return ImageEnhance.Contrast(contrasted).enhance(1.15)
+            except Exception:
+                return image
+
+    def suppress_specular_glare(self, rgb_array: np.ndarray) -> np.ndarray:
+        """Masks and inpaints small metallic-foil specular glare hotspots without erasing background."""
+        try:
+            import cv2
+            hsv = cv2.cvtColor(rgb_array, cv2.COLOR_RGB2HSV)
+            # Specular glare: very low saturation and near-clipped brightness
+            glare_mask = ((hsv[:, :, 1] < 45) & (hsv[:, :, 2] > 245)).astype(np.uint8) * 255
+            glare_ratio = float(np.count_nonzero(glare_mask)) / float(glare_mask.size or 1)
+            # Only inpaint localized glare spots (0.05% - 15% of frame), never solid white paper
+            if 0.0005 < glare_ratio < 0.15:
+                kernel = np.ones((3, 3), dtype=np.uint8)
+                dilated = cv2.dilate(glare_mask, kernel, iterations=1)
+                bgr = cv2.cvtColor(rgb_array, cv2.COLOR_RGB2BGR)
+                inpainted = cv2.inpaint(bgr, dilated, inpaintRadius=3, flags=cv2.INPAINT_TELEA)
+                return cv2.cvtColor(inpainted, cv2.COLOR_BGR2RGB)
+        except Exception:
+            pass
+        return rgb_array
+
+    def apply_clahe_rgb(self, rgb_array: np.ndarray) -> np.ndarray:
+        """Applies CLAHE on L-channel in LAB space to lift embossed micro-text on blister foils."""
+        try:
+            import cv2
+            lab = cv2.cvtColor(rgb_array, cv2.COLOR_RGB2LAB)
+            l_chan, a_chan, b_chan = cv2.split(lab)
+            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+            l_enhanced = clahe.apply(l_chan)
+            merged = cv2.merge((l_enhanced, a_chan, b_chan))
+            return cv2.cvtColor(merged, cv2.COLOR_LAB2RGB)
+        except Exception:
+            return rgb_array
+
+    def compute_adaptive_binary(self, gray_array: np.ndarray) -> np.ndarray:
+        """Generates an adaptive-thresholded uint8 binary image for OCR fallback passes."""
+        gray_u8 = np.clip(gray_array, 0, 255).astype(np.uint8)
+        try:
+            import cv2
+            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+            lifted = clahe.apply(gray_u8)
+            return cv2.adaptiveThreshold(
+                lifted,
+                255,
+                cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                cv2.THRESH_BINARY,
+                31,
+                10,
+            )
+        except Exception:
+            thresh = float(np.mean(gray_u8))
+            return np.where(gray_u8 >= thresh, np.uint8(255), np.uint8(0))
+
+    def deskew_if_needed(self, image: Image.Image) -> Tuple[Image.Image, float]:
+        """Estimates dominant text skew angle and corrects angles strictly within [1.5, 25.0] degrees."""
+        try:
+            import cv2
+            gray = np.array(image.convert("L"))
+            if gray.shape[0] < 32 or gray.shape[1] < 32:
+                return image, 0.0
+            edges = cv2.Canny(gray, 50, 150)
+            coords = np.column_stack(np.where(edges > 0))
+            if len(coords) < 50:
+                return image, 0.0
+            rect = cv2.minAreaRect(coords[:, ::-1].astype(np.float32))
+            angle = float(rect[-1])
+            if angle < -45.0:
+                angle = 90.0 + angle
+            elif angle > 45.0:
+                angle = angle - 90.0
+            if 1.5 <= abs(angle) <= 25.0:
+                rotated = image.rotate(-angle, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=(255, 255, 255))
+                return rotated, round(angle, 2)
+        except Exception:
+            pass
+        return image, 0.0
 
     def resize_if_needed(self, image: Image.Image) -> Image.Image:
         """Downscales oversized images proportionally to safeguard memory during OCR."""
@@ -207,26 +289,31 @@ class ImagePreprocessor:
         except Exception as e:
             raise InvalidImageError(f"Failed to decode image payload: {e}") from e
 
-        # Normalize EXIF orientation
+        # Normalize EXIF orientation and resize if oversized
         oriented_img, orientation_corrected = self.normalize_orientation(img_rgb)
-
-        # Resize if oversized
         oriented_img = self.resize_if_needed(oriented_img)
+
+        # Correct minor camera tilt without distorting flat/upright labels
+        oriented_img, skew_angle = self.deskew_if_needed(oriented_img)
+        if skew_angle != 0.0:
+            orientation_corrected = True
+            oriented_img = self.resize_if_needed(oriented_img)
 
         # Convert to grayscale array for diagnostics (float32 to minimize memory usage)
         gray_pil = oriented_img.convert("L")
         gray_arr = np.array(gray_pil, dtype=np.float32)
 
-        # Compute quality metrics
+        # Compute quality metrics prior to CLAHE enhancement so flat/blurry calibration holds
         blur_score = self.calculate_blur_score(gray_arr)
         is_blurry = blur_score < self.blur_threshold
 
         contrast_score = self.calculate_contrast_score(gray_arr)
         is_low_contrast = contrast_score < self.contrast_threshold
 
-        # Enhance contrast for OCR
+        # Enhance contrast for OCR and compute adaptive binary mask
         enhanced_img = self.enhance_contrast(oriented_img)
         enhanced_arr = np.array(enhanced_img)
+        binary_arr = self.compute_adaptive_binary(gray_arr)
 
         # Encode processed image to PNG bytes
         buffer = io.BytesIO()
@@ -278,5 +365,6 @@ class ImagePreprocessor:
             quality=quality,
             pil_image=enhanced_img,
             np_array=enhanced_arr,
+            binary_array=binary_arr,
         )
 

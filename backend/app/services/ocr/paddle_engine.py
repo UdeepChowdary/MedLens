@@ -2,6 +2,7 @@
 
 import io
 import os
+import threading
 import time
 from typing import Any, Dict, List, Optional, Union
 import numpy as np
@@ -47,13 +48,18 @@ class PaddleOCREngine(BaseOCREngine):
         lang: str = "en",
         use_angle_cls: bool = True,
         use_textline_orientation: Optional[bool] = None,
+        use_doc_orientation_classify: bool = False,
+        enable_orientation_retry: bool = True,
     ):
         self._lang = lang
         self._use_angle_cls = use_angle_cls
         self._use_textline_orientation = (
             use_textline_orientation if use_textline_orientation is not None else use_angle_cls
         )
+        self._use_doc_orientation_classify = use_doc_orientation_classify
+        self._enable_orientation_retry = enable_orientation_retry
         self._ocr_instance = None
+        self._init_lock = threading.Lock()
         self._version = self._detect_version()
 
     @property
@@ -85,29 +91,31 @@ class PaddleOCREngine(BaseOCREngine):
             return False
 
     def _get_ocr_instance(self):
-        """Lazy-loads the PaddleOCR model instance on first inference request."""
+        """Lazy-loads the PaddleOCR model instance safely on first inference request."""
         if self._ocr_instance is None:
-            _ensure_runtime_compatibility()
-            try:
-                from paddleocr import PaddleOCR
-                try:
-                    # PaddleOCR 3.x prefers use_textline_orientation
-                    self._ocr_instance = PaddleOCR(
-                        lang=self._lang,
-                        use_doc_orientation_classify=False,
-                        use_doc_unwarping=False,
-                        use_textline_orientation=self._use_textline_orientation,
-                    )
-                except TypeError:
-                    # PaddleOCR 2.x uses use_angle_cls
-                    self._ocr_instance = PaddleOCR(
-                        use_angle_cls=self._use_angle_cls,
-                        lang=self._lang,
-                    )
-            except Exception as e:
-                raise RuntimeError(
-                    f"Failed to initialize PaddleOCR engine (model weights download or runtime error): {e}"
-                ) from e
+            with self._init_lock:
+                if self._ocr_instance is None:
+                    _ensure_runtime_compatibility()
+                    try:
+                        from paddleocr import PaddleOCR
+                        try:
+                            # PaddleOCR 3.x prefers use_textline_orientation
+                            self._ocr_instance = PaddleOCR(
+                                lang=self._lang,
+                                use_doc_orientation_classify=self._use_doc_orientation_classify,
+                                use_doc_unwarping=False,
+                                use_textline_orientation=self._use_textline_orientation,
+                            )
+                        except TypeError:
+                            # PaddleOCR 2.x uses use_angle_cls
+                            self._ocr_instance = PaddleOCR(
+                                use_angle_cls=self._use_angle_cls,
+                                lang=self._lang,
+                            )
+                    except Exception as e:
+                        raise RuntimeError(
+                            f"Failed to initialize PaddleOCR engine (model weights download or runtime error): {e}"
+                        ) from e
         return self._ocr_instance
 
     def _parse_ocr_output(self, raw_results: Any) -> List[OCRLine]:
@@ -240,23 +248,42 @@ class PaddleOCREngine(BaseOCREngine):
             elif np_array.shape[2] == 4:
                 np_array = np_array[:, :, :3]
 
-        try:
-            ocr = self._get_ocr_instance()
-            # In PaddleOCR 3.x, use predict() if available, otherwise ocr()
+        def _infer(arr: np.ndarray) -> List[OCRLine]:
             if hasattr(ocr, "predict"):
                 try:
-                    raw_results = ocr.predict(np_array)
+                    raw = ocr.predict(arr)
                 except Exception:
-                    raw_results = ocr.ocr(np_array)
+                    raw = ocr.ocr(arr)
             else:
-                raw_results = ocr.ocr(np_array, cls=self._use_angle_cls)
+                raw = ocr.ocr(arr, cls=self._use_angle_cls)
+            return self._parse_ocr_output(raw)
+
+        try:
+            ocr = self._get_ocr_instance()
+            lines_out = _infer(np_array)
         except Exception as e:
             raise RuntimeError(f"PaddleOCR inference execution failed: {e}") from e
 
-        lines_out = self._parse_ocr_output(raw_results)
         all_confs = [l.confidence for l in lines_out]
-
         mean_conf = float(np.mean(all_confs)) if all_confs else 0.0
+
+        # Retry rotated orientations when empty or very low confidence on rotated packaging
+        if self._enable_orientation_retry and (not lines_out or mean_conf < 0.50):
+            best_score = mean_conf * float(len(lines_out))
+            for k in (2, 1, 3):  # 180, 90, 270 deg
+                try:
+                    rotated_arr = np.ascontiguousarray(np.rot90(np_array, k=k))
+                    cand_lines = _infer(rotated_arr)
+                    cand_confs = [l.confidence for l in cand_lines]
+                    cand_mean = float(np.mean(cand_confs)) if cand_confs else 0.0
+                    cand_score = cand_mean * float(len(cand_lines))
+                    if cand_lines and (cand_score > best_score or not lines_out):
+                        lines_out = cand_lines
+                        mean_conf = cand_mean
+                        best_score = cand_score
+                except Exception:
+                    continue
+
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
         full_text = "\n".join(l.text for l in lines_out)
 

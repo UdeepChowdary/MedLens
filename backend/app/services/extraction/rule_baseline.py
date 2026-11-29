@@ -1,10 +1,17 @@
 """Deterministic rule-based medicine ingredient extraction baseline per Blueprint Section 6.3."""
 
+from difflib import SequenceMatcher
 import re
 from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, Field
 
 from app.schemas.common import VerificationState
+
+try:
+    from rapidfuzz import fuzz
+    RAPIDFUZZ_AVAILABLE = True
+except ImportError:
+    RAPIDFUZZ_AVAILABLE = False
 
 
 class ParsedStrength(BaseModel):
@@ -125,11 +132,89 @@ STRENGTH_REGEX = re.compile(
 )
 
 
+_NOISE_RESCUE_STOPWORDS = {
+    "tablet", "tablets", "capsule", "capsules", "syrup", "suspension", "injection",
+    "ointment", "cream", "drops", "each", "contains", "film", "coated", "uncoated",
+    "excipients", "colour", "color", "dosage", "physician", "directed", "store",
+    "protected", "light", "moisture", "keep", "children", "schedule", "prescription",
+    "warning", "batch", "expiry", "manufactured", "india", "pharma", "laboratories",
+}
+
+
 class RuleBasedExtractor:
     """Deterministic, rule-based ingredient and entity extractor."""
 
-    def __init__(self, custom_ingredients: Optional[Dict[str, str]] = None):
-        self.ingredients_dict = {**KNOWN_INGREDIENTS, **(custom_ingredients or {})}
+    def __init__(
+        self,
+        custom_ingredients: Optional[Dict[str, str]] = None,
+        alias_map: Optional[Dict[str, Tuple[str, str]]] = None,
+    ):
+        merged = dict(KNOWN_INGREDIENTS)
+        if alias_map:
+            for alias_key, val in alias_map.items():
+                canonical = val[0] if isinstance(val, (tuple, list)) else str(val)
+                if alias_key and canonical:
+                    merged[alias_key.lower().strip()] = canonical
+        if custom_ingredients:
+            merged.update(custom_ingredients)
+        self.ingredients_dict = merged
+
+    @staticmethod
+    def _clean_ocr_glyph_noise(token: str) -> str:
+        """Normalizes common OCR digit/glyph substitutions only for fuzzy rescue comparison."""
+        low = token.lower()
+        low = low.replace("0", "o").replace("1", "l").replace("5", "s")
+        low = re.sub(r"[^a-z\s\-]", "", low)
+        return re.sub(r"\s+", " ", low).strip()
+
+    @staticmethod
+    def _similarity(a: str, b: str) -> float:
+        if RAPIDFUZZ_AVAILABLE:
+            return float(fuzz.token_sort_ratio(a, b)) / 100.0
+        return SequenceMatcher(None, a, b).ratio()
+
+    def rescue_noisy_tokens(
+        self,
+        clean_text: str,
+        occupied_spans: set,
+        strength_matches: List[Tuple[str, float, str, int, int]],
+    ) -> List[Tuple[str, str, int, int, float]]:
+        """Rescues OCR-corrupted ingredient tokens (e.g. Paracetam0l) using RapidFuzz against known INNs."""
+        rescued: List[Tuple[str, str, int, int, float]] = []
+        # Candidate tokens: length >= 6, mostly alphabetic (allow single OCR digit like 0/1/5 inside)
+        token_pattern = re.compile(r"\b([A-Za-z][A-Za-z015\-]{4,30}[A-Za-z015])\b")
+        dict_keys = [k for k in self.ingredients_dict.keys() if len(k) >= 5]
+
+        for m in token_pattern.finditer(clean_text):
+            start, end = m.start(), m.end()
+            if set(range(start, end)) & occupied_spans:
+                continue
+            raw_tok = m.group(1)
+            cleaned = self._clean_ocr_glyph_noise(raw_tok)
+            if len(cleaned) < 5 or cleaned in _NOISE_RESCUE_STOPWORDS or cleaned in SALT_TERMS:
+                continue
+
+            # Prefer tokens near a strength or containing enough signal (>= 7 chars)
+            near_strength = any(0 <= (s_start - end) <= 100 for _, _, _, s_start, _ in strength_matches)
+            if not near_strength and len(cleaned) < 7:
+                continue
+
+            best_key = None
+            best_score = 0.0
+            for key in dict_keys:
+                if abs(len(key) - len(cleaned)) > 4:
+                    continue
+                score = self._similarity(cleaned, key)
+                if score > best_score:
+                    best_score = score
+                    best_key = key
+
+            if best_key and best_score >= 0.84:
+                canonical = self.ingredients_dict[best_key]
+                rescued.append((raw_tok, canonical, start, end, round(best_score, 3)))
+                occupied_spans.update(range(start, end))
+
+        return rescued
 
     def extract(self, text: str) -> RuleExtractionResult:
         """Extracts structured entities, compositions, and strengths from label transcription."""
@@ -237,6 +322,24 @@ class RuleBasedExtractor:
                 )
             )
 
+        # 4b. Rescue OCR-corrupted ingredient tokens near strengths / long tokens via fuzzy matching
+        used_fuzzy_rescue = False
+        for raw, canonical, start, end, score in self.rescue_noisy_tokens(
+            clean_text, occupied_spans, strength_matches
+        ):
+            used_fuzzy_rescue = True
+            deduped_ingredients.append((raw, canonical, start, end))
+            extracted_entities.append(
+                ExtractedCandidate(
+                    label="INGREDIENT",
+                    raw_text=raw,
+                    normalized_value=canonical,
+                    start_char=start,
+                    end_char=end,
+                    confidence=score,
+                )
+            )
+
         # 5. Detect Salt Forms
         for salt_key, salt_norm in SALT_TERMS.items():
             pattern = re.compile(rf"\b({re.escape(salt_key)})\b", re.IGNORECASE)
@@ -305,7 +408,10 @@ class RuleBasedExtractor:
             )
 
         all_have_strengths = all(c["strength"] is not None for c in compositions_result)
-        if all_have_strengths and header_text:
+        if used_fuzzy_rescue:
+            # Fuzzy-rescued tokens never auto-promote to VERIFIED (Blueprint §7.2)
+            status = VerificationState.PARTIALLY_VERIFIED if all_have_strengths else VerificationState.NEEDS_CONFIRMATION
+        elif all_have_strengths and header_text:
             status = VerificationState.VERIFIED
         elif all_have_strengths:
             status = VerificationState.PARTIALLY_VERIFIED

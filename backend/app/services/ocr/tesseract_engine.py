@@ -2,7 +2,7 @@
 
 import io
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image
 
@@ -37,36 +37,30 @@ class TesseractOCREngine(BaseOCREngine):
     def is_available(self) -> bool:
         if self._version == "unavailable":
             self._version = self._detect_version()
-            if self._version == "unavailable":
-                return False
+        return self._version != "unavailable"
+
+    def _detect_orientation_angle(self, pil_image: Image.Image) -> int:
+        """Runs Tesseract OSD safely to detect 90/180/270 rotation; returns 0 on failure."""
         try:
             import pytesseract
-            pytesseract.get_tesseract_version()
-            return True
+            osd = pytesseract.image_to_osd(
+                pil_image, output_type=pytesseract.Output.DICT, timeout=10
+            )
+            rotate_deg = int(osd.get("rotate", 0) or 0)
+            return rotate_deg if rotate_deg in (90, 180, 270) else 0
         except Exception:
-            return False
+            return 0
 
-    def extract_text(
-        self,
-        image_bytes: bytes,
-        pil_image: Optional[Image.Image] = None,
-        np_array: Optional[np.ndarray] = None,
-    ) -> OCRResult:
-        if not self.is_available():
-            raise RuntimeError("Tesseract OCR is not installed or not in PATH.")
-
+    def _run_tesseract_pass(
+        self, pil_image: Image.Image, psm: int
+    ) -> Tuple[List[OCRLine], float, int]:
+        """Executes a single Tesseract image_to_data pass and returns (lines, mean_conf, token_count)."""
         import pytesseract
 
-        start_time = time.perf_counter()
-
-        if pil_image is None:
-            pil_image = Image.open(io.BytesIO(image_bytes))
-
-        config = f"--oem {self._oem} --psm {self._psm}"
-        try:
-            data = pytesseract.image_to_data(pil_image, config=config, output_type=pytesseract.Output.DICT)
-        except Exception as e:
-            raise RuntimeError(f"Tesseract OCR inference execution failed: {e}") from e
+        config = f"--oem {self._oem} --psm {psm}"
+        data = pytesseract.image_to_data(
+            pil_image, config=config, output_type=pytesseract.Output.DICT, timeout=30
+        )
 
         lines_map: Dict[tuple, List[OCRToken]] = {}
         line_texts: Dict[tuple, List[str]] = {}
@@ -122,6 +116,55 @@ class TesseractOCREngine(BaseOCREngine):
             )
 
         mean_conf = float(np.mean(all_confs)) if all_confs else 0.0
+        return lines_out, mean_conf, len(all_confs)
+
+    @staticmethod
+    def _score_pass(mean_conf: float, token_count: int) -> float:
+        return mean_conf * float(min(token_count, 60))
+
+    def extract_text(
+        self,
+        image_bytes: bytes,
+        pil_image: Optional[Image.Image] = None,
+        np_array: Optional[np.ndarray] = None,
+    ) -> OCRResult:
+        if not self.is_available():
+            raise RuntimeError("Tesseract OCR is not installed or not in PATH.")
+
+        start_time = time.perf_counter()
+
+        if pil_image is None:
+            pil_image = Image.open(io.BytesIO(image_bytes))
+
+        try:
+            lines_out, mean_conf, token_count = self._run_tesseract_pass(pil_image, self._psm)
+        except Exception as e:
+            raise RuntimeError(f"Tesseract OCR inference execution failed: {e}") from e
+
+        best_score = self._score_pass(mean_conf, token_count)
+
+        # Low-confidence / sparse-text rescue: OSD orientation rotation + PSM 11 sparse text
+        if mean_conf < 0.65 or token_count < 3:
+            candidates: List[Tuple[Image.Image, int]] = []
+            if self._psm != 11:
+                candidates.append((pil_image, 11))
+            rotate_deg = self._detect_orientation_angle(pil_image)
+            if rotate_deg:
+                rotated_img = pil_image.rotate(-rotate_deg, expand=True)
+                candidates.append((rotated_img, self._psm))
+                if self._psm != 11:
+                    candidates.append((rotated_img, 11))
+
+            for cand_img, cand_psm in candidates:
+                try:
+                    c_lines, c_conf, c_tokens = self._run_tesseract_pass(cand_img, cand_psm)
+                    c_score = self._score_pass(c_conf, c_tokens)
+                    if c_tokens > 0 and (c_score > best_score or token_count == 0):
+                        lines_out, mean_conf, token_count = c_lines, c_conf, c_tokens
+                        best_score = c_score
+                except Exception:
+                    continue
+
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
         full_text = "\n".join(l.text for l in lines_out)
 
