@@ -45,15 +45,15 @@
   --dark-bg:        #0F172A;
   --dark-surface:   #1E293B;
 
-  /* Status Colors (WCAG AA on light surfaces) */
-  --green:          #059669;
+  /* Status Colors (WCAG AA >= 4.5:1 on light surfaces) */
+  --green:          #047857;
   --green-bright:   #10B981;
   --green-dim:      #ECFDF5;
   --border-green:   #A7F3D0;
   --amber:          #B45309;
   --amber-dim:      #FFFBEB;
   --border-amber:   #FDE68A;
-  --red:            #DC2626;
+  --red:            #B91C1C;
   --red-dim:        #FEF2F2;
   --border-red:     #FECACA;
 
@@ -668,6 +668,9 @@ html.a11y-contrast-high {
   --blue:           #1D4ED8 !important;
   --blue-dim:       #DBEAFE !important;
   --blue-border:    #000000 !important;
+  --green:          #065F46 !important;
+  --amber:          #92400E !important;
+  --red:            #991B1B !important;
 }
 
 html.a11y-contrast-high * {

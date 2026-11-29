@@ -20,11 +20,13 @@ test.describe("Auth redirect, BYOK key privacy, and account data purge", () => {
     const storageState = await page.evaluate(() => ({
       sessionKey: window.sessionStorage.getItem("medlens_gemini_api_key"),
       localKey: window.localStorage.getItem("medlens_gemini_api_key"),
+      sessionId: window.localStorage.getItem("medlens_session_id"),
     }));
     expect(storageState.sessionKey).toBe("AIzaSyPlaywrightTestKey1234567890");
     expect(storageState.localKey).toBeNull();
+    expect(storageState.sessionId).toBeTruthy();
 
-    // Logout clears both sessionStorage and localStorage auth/BYOK keys
+    // Logout clears BYOK/auth keys and rotates the anonymous browser session token
     await page.getByRole("button", { name: /sign out|logout/i }).first().click();
     await expect(page).toHaveURL(/\/login/);
 
@@ -35,6 +37,7 @@ test.describe("Auth redirect, BYOK key privacy, and account data purge", () => {
     }));
     expect(afterLogout.sessionKey).toBeNull();
     expect(afterLogout.localKey).toBeNull();
-    expect(afterLogout.sessionId).toBeNull();
+    expect(afterLogout.sessionId).toMatch(/^sess_/);
+    expect(afterLogout.sessionId).not.toBe(storageState.sessionId);
   });
 });
