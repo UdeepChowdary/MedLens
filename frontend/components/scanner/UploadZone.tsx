@@ -3,6 +3,7 @@
 import React, { useState, useRef } from "react";
 import { IcoScan } from "../Icons";
 import LiveCamera from "./LiveCamera";
+import { optimizePackagingImage } from "@/lib/imageOptimizer";
 
 interface UploadZoneProps {
   onFileSelected: (file: File) => void;
@@ -11,7 +12,24 @@ interface UploadZoneProps {
 export default function UploadZone({ onFileSelected }: UploadZoneProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
+  const [isOptimizing, setIsOptimizing] = useState(false);
+  const [cropCenterGuide, setCropCenterGuide] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const processSelectedFile = async (rawFile: File) => {
+    setIsOptimizing(true);
+    try {
+      const optimized = await optimizePackagingImage(
+        rawFile,
+        cropCenterGuide
+          ? { cropRect: { x: 0.1, y: 0.15, width: 0.8, height: 0.7 } }
+          : undefined
+      );
+      onFileSelected(optimized);
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -27,19 +45,19 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      onFileSelected(e.dataTransfer.files[0]);
+      void processSelectedFile(e.dataTransfer.files[0]);
     }
   };
 
   const handleClick = () => {
-    if (!showCamera) {
+    if (!showCamera && !isOptimizing) {
       fileInputRef.current?.click();
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      onFileSelected(e.target.files[0]);
+      void processSelectedFile(e.target.files[0]);
     }
   };
 
@@ -105,21 +123,45 @@ export default function UploadZone({ onFileSelected }: UploadZoneProps) {
         <button
           type="button"
           onClick={handleClick}
+          disabled={isOptimizing}
           className="btn-primary"
+          style={{ minHeight: "44px" }}
         >
-          Select Image
+          {isOptimizing ? "Optimizing..." : "Select Image"}
         </button>
         <button
           type="button"
           onClick={() => setShowCamera(true)}
+          disabled={isOptimizing}
           className="btn-secondary"
+          style={{ minHeight: "44px" }}
         >
           Use Camera
         </button>
       </div>
 
-      <p style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "24px" }}>
-        Supports JPG, PNG, or WebP up to 15 MB
+      <button
+        type="button"
+        onClick={() => setCropCenterGuide((prev) => !prev)}
+        aria-pressed={cropCenterGuide}
+        style={{
+          marginTop: "16px",
+          minHeight: "44px",
+          padding: "8px 14px",
+          borderRadius: "20px",
+          border: cropCenterGuide ? "1px solid var(--blue)" : "1px solid var(--border)",
+          backgroundColor: cropCenterGuide ? "var(--blue-dim)" : "var(--surface)",
+          color: cropCenterGuide ? "var(--blue)" : "var(--text-secondary)",
+          fontSize: "12px",
+          fontWeight: 600,
+          cursor: "pointer",
+        }}
+      >
+        {cropCenterGuide ? "✓ Center-Crop Blister Enabled" : "Optional: Center-Crop Strip"}
+      </button>
+
+      <p style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "12px" }}>
+        Supports JPG, PNG, or WebP up to 15 MB (auto-resized &lt;= 1600px)
       </p>
     </section>
   );
