@@ -236,3 +236,27 @@ export function findAllergyConflict(ingredientName: string, userAllergy: string)
 
   return null;
 }
+
+/** Formats a standardized daily-medication label for a scanned product + its active salts. */
+export function buildDailyMedicationLabel(productName: string, activeSalts: string[] = []): string {
+  const cleanName = productName.trim();
+  if (!cleanName) return "";
+  const cleanedSalts = activeSalts.map((s) => s.trim()).filter(Boolean);
+  if (cleanedSalts.length === 0) return cleanName;
+  const lowerName = cleanName.toLowerCase();
+  if (cleanedSalts.every((s) => lowerName.includes(s.toLowerCase()))) {
+    return cleanName;
+  }
+  return `${cleanName} (${cleanedSalts.join(" + ")})`;
+}
+
+/** Excludes entries matching the currently viewed product so self-comparison never fires a false duplicate salt warning. */
+export function filterOtherDailyMedications(medications: string[], currentProductName?: string): string[] {
+  const current = (currentProductName || "").trim().toLowerCase();
+  if (!current) return medications;
+  return medications.filter((med) => {
+    const m = med.trim().toLowerCase();
+    const baseName = m.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    return m !== current && baseName !== current;
+  });
+}

@@ -96,3 +96,68 @@ export async function deleteProfileFromFirestore(uid: string): Promise<boolean> 
     return false;
   }
 }
+
+export function getSavedDailyMedications(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem("medlens_user_medications");
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isMedicationInDailyList(medLabel: string, list: string[]): boolean {
+  const target = medLabel.trim().toLowerCase();
+  if (!target) return false;
+  return list.some((m) => m.trim().toLowerCase() === target);
+}
+
+/**
+ * Toggles a medicine in the user's Current Daily Medications list (localStorage + Firestore).
+ */
+export async function toggleDailyMedication(
+  medLabel: string,
+  uid?: string
+): Promise<{ medications: string[]; added: boolean }> {
+  const trimmed = medLabel.trim();
+  const current = getSavedDailyMedications();
+  if (!trimmed) {
+    return { medications: current, added: false };
+  }
+
+  const exists = isMedicationInDailyList(trimmed, current);
+  const next = exists
+    ? current.filter((m) => m.trim().toLowerCase() !== trimmed.toLowerCase())
+    : [...current, trimmed];
+
+  let allergies: string[] = [];
+  let conditions: string[] = [];
+  try {
+    localStorage.setItem("medlens_user_medications", JSON.stringify(next));
+    const rawAllergies = localStorage.getItem("medlens_user_allergies");
+    if (rawAllergies) {
+      const parsed = JSON.parse(rawAllergies);
+      if (Array.isArray(parsed)) allergies = parsed;
+    }
+    const rawConditions = localStorage.getItem("medlens_user_conditions");
+    if (rawConditions) {
+      const parsed = JSON.parse(rawConditions);
+      if (Array.isArray(parsed)) conditions = parsed;
+    }
+  } catch {
+    // Storage fallback
+  }
+
+  if (uid) {
+    await saveProfileToFirestore(uid, { allergies, conditions, medications: next });
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("medlens:medications-updated", { detail: next }));
+  }
+
+  return { medications: next, added: !exists };
+}

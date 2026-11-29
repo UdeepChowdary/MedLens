@@ -12,6 +12,10 @@ interface ProductOverviewProps {
   confidence: number;
   confidenceDetails?: MultidimensionalConfidence;
   sourceImage?: string | null;
+  batchNumber?: string | null;
+  expiryDate?: string | null;
+  regulatorySchedule?: string | null;
+  isExpired?: boolean | null;
 }
 
 export default function ProductOverview({
@@ -21,9 +25,17 @@ export default function ProductOverview({
   confidence,
   confidenceDetails,
   sourceImage,
+  batchNumber,
+  expiryDate,
+  regulatorySchedule,
+  isExpired,
 }: ProductOverviewProps) {
   const [showBreakdown, setShowBreakdown] = useState(false);
   const isVerified = confidence >= 0.9;
+  const hasStripMetadata = Boolean(batchNumber || expiryDate || regulatorySchedule);
+  const isControlledSchedule = Boolean(
+    regulatorySchedule && /schedule\s*(h1|h|x)\b/i.test(regulatorySchedule)
+  );
 
   const dimensions = confidenceDetails
     ? [
@@ -72,6 +84,66 @@ export default function ProductOverview({
             <p style={{ color: "var(--text-secondary)", fontSize: "16px", margin: 0 }}>
               {manufacturer} • {dosageForm}
             </p>
+
+            {hasStripMetadata && (
+              <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                  {regulatorySchedule && (
+                    <span
+                      style={{
+                        fontSize: "11.5px",
+                        fontWeight: 700,
+                        padding: "3px 9px",
+                        borderRadius: "6px",
+                        backgroundColor: isControlledSchedule ? "var(--red-dim)" : "var(--surface-alt)",
+                        color: isControlledSchedule ? "var(--red)" : "var(--text-secondary)",
+                        border: `1px solid ${isControlledSchedule ? "var(--border-red)" : "var(--border)"}`,
+                      }}
+                    >
+                      {regulatorySchedule}
+                    </span>
+                  )}
+
+                  {batchNumber && (
+                    <span
+                      style={{
+                        fontSize: "11.5px",
+                        fontWeight: 600,
+                        fontFamily: "var(--font-mono)",
+                        padding: "3px 9px",
+                        borderRadius: "6px",
+                        backgroundColor: "var(--surface-alt)",
+                        color: "var(--text-primary)",
+                        border: "1px solid var(--border)",
+                      }}
+                    >
+                      B.No. {batchNumber}
+                    </span>
+                  )}
+
+                  {expiryDate && (
+                    <span
+                      role={isExpired ? "alert" : undefined}
+                      style={{
+                        fontSize: "11.5px",
+                        fontWeight: 700,
+                        fontFamily: "var(--font-mono)",
+                        padding: "3px 9px",
+                        borderRadius: "6px",
+                        backgroundColor: isExpired ? "var(--red-dim)" : "var(--surface-blue)",
+                        color: isExpired ? "var(--red)" : "var(--blue)",
+                        border: `1px solid ${isExpired ? "var(--border-red)" : "var(--blue-border)"}`,
+                      }}
+                    >
+                      EXP {expiryDate}{isExpired ? " • EXPIRED" : ""}
+                    </span>
+                  )}
+                </div>
+                <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                  OCR Detected — Verify on Physical Strip
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -120,7 +192,8 @@ export default function ProductOverview({
               style={{
                 background: "none",
                 border: "none",
-                padding: 0,
+                padding: "8px 4px",
+                minHeight: "44px",
                 fontSize: "12px",
                 fontWeight: 600,
                 color: "var(--blue)",

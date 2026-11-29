@@ -5,10 +5,19 @@ import Link from "next/link";
 import { IcoScan, IcoArrow } from "@/components/Icons";
 import { getAnalyses, deleteAnalysis, AnalysisSummary } from "@/lib/api";
 import { useOnlineStatus } from "@/lib/useOnlineStatus";
+import { useAuth } from "@/context/AuthContext";
+import {
+  getSavedDailyMedications,
+  isMedicationInDailyList,
+  toggleDailyMedication,
+} from "@/lib/firebaseSync";
+import { buildDailyMedicationLabel } from "@/lib/medications";
 
 export default function HistoryPage() {
   const isOnline = useOnlineStatus();
+  const { user } = useAuth();
   const [scans, setScans] = useState<AnalysisSummary[]>([]);
+  const [dailyMeds, setDailyMeds] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -32,6 +41,7 @@ export default function HistoryPage() {
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(() => {
+      setDailyMeds(getSavedDailyMedications());
       void fetchHistory(controller.signal);
     }, 0);
     return () => {
@@ -39,6 +49,13 @@ export default function HistoryPage() {
       clearTimeout(timer);
     };
   }, [fetchHistory]);
+
+  const handleToggleDailyMed = async (item: AnalysisSummary) => {
+    const label = buildDailyMedicationLabel(item.detected_name, item.active_ingredients);
+    if (!label) return;
+    const { medications } = await toggleDailyMedication(label, user?.uid);
+    setDailyMeds(medications);
+  };
 
   const handleDeleteScan = async (analysisId: string) => {
     setDeletingId(analysisId);
@@ -376,6 +393,41 @@ export default function HistoryPage() {
                 </Link>
 
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+                  {(() => {
+                    const medLabel = buildDailyMedicationLabel(item.detected_name, item.active_ingredients);
+                    const isPinned = isMedicationInDailyList(medLabel, dailyMeds);
+                    return (
+                      <button
+                        type="button"
+                        aria-pressed={isPinned}
+                        aria-label={
+                          isPinned
+                            ? `Remove ${item.detected_name} from daily medications`
+                            : `Add ${item.detected_name} to daily medications`
+                        }
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void handleToggleDailyMed(item);
+                        }}
+                        style={{
+                          padding: "8px 12px",
+                          minHeight: "44px",
+                          minWidth: "44px",
+                          fontSize: "12.5px",
+                          fontWeight: 600,
+                          borderRadius: "8px",
+                          border: isPinned ? "1px solid var(--border-green)" : "1px solid var(--border)",
+                          backgroundColor: isPinned ? "var(--surface-green)" : "transparent",
+                          color: isPinned ? "var(--green)" : "var(--text-secondary)",
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {isPinned ? "✓ Daily Med" : "+ Daily Med"}
+                      </button>
+                    );
+                  })()}
                   {isConfirming ? (
                     <>
                       <button
