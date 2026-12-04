@@ -74,7 +74,7 @@ def test_alembic_upgrade_head_zero_drift_and_crud(monkeypatch: pytest.MonkeyPatc
             async with pg_engine.connect() as conn:
                 def _inspect_schema(sync_conn):
                     mig_ctx = MigrationContext.configure(sync_conn)
-                    current_heads = set(mig_ctx.get_heads())
+                    current_heads = set(mig_ctx.get_current_heads())
                     assert current_heads == expected_heads
 
                     inspector = inspect(sync_conn)
