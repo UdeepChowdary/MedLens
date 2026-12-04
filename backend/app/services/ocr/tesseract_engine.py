@@ -122,11 +122,35 @@ class TesseractOCREngine(BaseOCREngine):
     def _score_pass(mean_conf: float, token_count: int) -> float:
         return mean_conf * float(min(token_count, 60))
 
+    @staticmethod
+    def _merge_line_passes(
+        primary_lines: List[OCRLine],
+        extra_lines: List[OCRLine],
+    ) -> Tuple[List[OCRLine], float, int]:
+        """Merges novel text lines from auxiliary PSM passes while preserving primary order."""
+        merged = list(primary_lines)
+        seen = {" ".join(line.text.lower().split()) for line in merged if line.text.strip()}
+        for line in extra_lines:
+            norm = " ".join(line.text.lower().split())
+            if norm and norm not in seen:
+                seen.add(norm)
+                merged.append(line)
+
+        all_confs = [
+            tok.confidence
+            for line in merged
+            for tok in (line.tokens or [])
+        ] or [line.confidence for line in merged]
+        mean_conf = sum(all_confs) / len(all_confs) if all_confs else 0.0
+        token_count = sum(len(line.tokens or []) for line in merged)
+        return merged, mean_conf, token_count
+
     def extract_text(
         self,
         image_bytes: bytes,
         pil_image: Optional[Image.Image] = None,
         np_array: Optional[np.ndarray] = None,
+        fallback_pil_image: Optional[Image.Image] = None,
     ) -> OCRResult:
         if not self.is_available():
             raise RuntimeError("Tesseract OCR is not installed or not in PATH.")
@@ -143,11 +167,13 @@ class TesseractOCREngine(BaseOCREngine):
 
         best_score = self._score_pass(mean_conf, token_count)
 
-        # Low-confidence / sparse-text rescue: OSD orientation rotation + PSM 11 sparse text
-        if mean_conf < 0.65 or token_count < 3:
+        # Case 1: Primary pass produced almost no usable text (< 3 tokens) -> replace with PSM 11 / OSD rescue
+        if token_count < 3:
             candidates: List[Tuple[Image.Image, int]] = []
             if self._psm != 11:
                 candidates.append((pil_image, 11))
+            if fallback_pil_image is not None and fallback_pil_image is not pil_image:
+                candidates.append((fallback_pil_image, 11))
             rotate_deg = self._detect_orientation_angle(pil_image)
             if rotate_deg:
                 rotated_img = pil_image.rotate(-rotate_deg, expand=True)
@@ -162,6 +188,18 @@ class TesseractOCREngine(BaseOCREngine):
                     if c_tokens > 0 and (c_score > best_score or token_count == 0):
                         lines_out, mean_conf, token_count = c_lines, c_conf, c_tokens
                         best_score = c_score
+                except Exception:
+                    continue
+        # Case 2: Blister strips scatter brand/composition across panels -> merge PSM 11 passes across frames
+        elif self._psm != 11 and (mean_conf < 0.78 or token_count < 30 or fallback_pil_image is not None):
+            aux_images = [pil_image]
+            if fallback_pil_image is not None and fallback_pil_image is not pil_image:
+                aux_images.append(fallback_pil_image)
+            for aux_img in aux_images:
+                try:
+                    sparse_lines, _s_conf, s_tokens = self._run_tesseract_pass(aux_img, 11)
+                    if s_tokens > 0:
+                        lines_out, mean_conf, token_count = self._merge_line_passes(lines_out, sparse_lines)
                 except Exception:
                     continue
 

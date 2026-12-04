@@ -235,6 +235,7 @@ class AnalysisPipelineService:
             np_array=preprocessed.np_array,
             requested_engine=requested_ocr_engine,
             allow_mock=allow_mock_ocr,
+            raw_pil_image=preprocessed.raw_pil_image,
         )
         raw_text = ocr_result.full_text
 

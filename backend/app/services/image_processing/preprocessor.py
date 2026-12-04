@@ -40,6 +40,7 @@ class PreprocessedImage:
         pil_image: Image.Image,
         np_array: np.ndarray,
         binary_array: Optional[np.ndarray] = None,
+        raw_pil_image: Optional[Image.Image] = None,
     ):
         self.raw_bytes = raw_bytes
         self.processed_bytes = processed_bytes
@@ -47,6 +48,7 @@ class PreprocessedImage:
         self.pil_image = pil_image
         self.np_array = np_array
         self.binary_array = binary_array
+        self.raw_pil_image = raw_pil_image
 
     def __repr__(self) -> str:
         return (
@@ -366,5 +368,6 @@ class ImagePreprocessor:
             pil_image=enhanced_img,
             np_array=enhanced_arr,
             binary_array=binary_arr,
+            raw_pil_image=oriented_img,
         )
 

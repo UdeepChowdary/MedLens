@@ -155,6 +155,27 @@ class OCRDispatcher:
         engine, _ = self.resolve_engine(requested_engine, allow_mock=allow_mock)
         return engine
 
+    @staticmethod
+    def _run_engine_extract(
+        engine: BaseOCREngine,
+        image_bytes: bytes,
+        pil_image: Optional[Image.Image],
+        np_array: Optional[np.ndarray],
+        raw_pil_image: Optional[Image.Image],
+    ) -> OCRResult:
+        if raw_pil_image is not None and isinstance(engine, TesseractOCREngine):
+            return engine.extract_text(
+                image_bytes=image_bytes,
+                pil_image=pil_image,
+                np_array=np_array,
+                fallback_pil_image=raw_pil_image,
+            )
+        return engine.extract_text(
+            image_bytes=image_bytes,
+            pil_image=pil_image,
+            np_array=np_array,
+        )
+
     def extract(
         self,
         image_bytes: bytes,
@@ -162,6 +183,7 @@ class OCRDispatcher:
         np_array: Optional[np.ndarray] = None,
         requested_engine: Optional[str] = None,
         allow_mock: bool = False,
+        raw_pil_image: Optional[Image.Image] = None,
     ) -> OCRResult:
         """Dispatches image to resolved OCR engine with automatic fallback on execution failure."""
         active_engine, fallback_used = self.resolve_engine(
@@ -170,10 +192,12 @@ class OCRDispatcher:
         )
 
         try:
-            result = active_engine.extract_text(
+            result = self._run_engine_extract(
+                active_engine,
                 image_bytes=image_bytes,
                 pil_image=pil_image,
                 np_array=np_array,
+                raw_pil_image=raw_pil_image,
             )
             result.requested_engine = requested_engine
             result.fallback_used = fallback_used
@@ -194,10 +218,12 @@ class OCRDispatcher:
                 fallback_eng = self._engines.get(fallback_name)
                 if fallback_eng and fallback_eng.is_available():
                     try:
-                        res = fallback_eng.extract_text(
+                        res = self._run_engine_extract(
+                            fallback_eng,
                             image_bytes=image_bytes,
                             pil_image=pil_image,
                             np_array=np_array,
+                            raw_pil_image=raw_pil_image,
                         )
                         res.requested_engine = requested_engine
                         res.fallback_used = True
