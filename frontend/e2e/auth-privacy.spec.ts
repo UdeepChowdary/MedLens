@@ -11,7 +11,7 @@ test.describe("Auth redirect, BYOK key privacy, and account data purge", () => {
   test("stores BYOK Gemini API key strictly in sessionStorage and clears it on logout", async ({ page }) => {
     await signInLocalDemo(page);
     await page.goto("/dashboard/profile");
-    await expect(page.getByRole("heading", { name: /health & safety profile/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /health profile & safety settings/i })).toBeVisible();
 
     const apiKeyInput = page.getByLabel(/gemini api key/i);
     await apiKeyInput.fill("AIzaSyPlaywrightTestKey1234567890");
@@ -27,7 +27,7 @@ test.describe("Auth redirect, BYOK key privacy, and account data purge", () => {
     expect(storageState.sessionId).toBeTruthy();
 
     // Logout clears BYOK/auth keys and rotates the anonymous browser session token
-    await page.getByRole("button", { name: /sign out|logout/i }).first().click();
+    await page.getByRole("button", { name: /sign out|logout|log out/i }).first().click();
     await expect(page).toHaveURL(/\/login/);
 
     const afterLogout = await page.evaluate(() => ({

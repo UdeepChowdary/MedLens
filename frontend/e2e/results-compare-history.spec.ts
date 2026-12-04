@@ -159,7 +159,7 @@ test.describe("Results allergy alert, salt confirm, daily meds, comparison, and 
 
     // 4. History page two-step delete & 1-click daily med toggle
     let deleted = false;
-    await page.route("**/api/v1/analyses*", async (route) => {
+    await page.route("**/api/v1/analyses**", async (route) => {
       const req = route.request();
       if (req.method() === "GET") {
         await route.fulfill({
