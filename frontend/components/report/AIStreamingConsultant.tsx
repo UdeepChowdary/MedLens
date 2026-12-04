@@ -9,6 +9,7 @@ import {
   queryRAG,
   RetrievedChunk,
   getStoredGeminiApiKey,
+  setStoredGeminiApiKey,
 } from "@/lib/api";
 import { detectAutoPipeline } from "@/lib/consultantRouting";
 
@@ -44,8 +45,27 @@ export default function AIStreamingConsultant({
   const [showSources, setShowSources] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [answeredQuestion, setAnsweredQuestion] = useState<string | null>(null);
+  const [hasKey, setHasKey] = useState(false);
+  const [showKeyInput, setShowKeyInput] = useState(false);
+  const [inlineKey, setInlineKey] = useState("");
   const abortControllerRef = useRef<AbortController | null>(null);
   const answerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setHasKey(Boolean(getStoredGeminiApiKey()));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const handleSaveInlineKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inlineKey.trim()) return;
+    setStoredGeminiApiKey(inlineKey.trim());
+    setHasKey(true);
+    setInlineKey("");
+    setShowKeyInput(false);
+  };
 
   const suggestedPrompts = [
     "Can I take this medicine with food or milk?",
@@ -291,6 +311,84 @@ export default function AIStreamingConsultant({
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Optional BYOK Gemini Notice */}
+      <div
+        style={{
+          marginBottom: "14px",
+          padding: "10px 14px",
+          borderRadius: "10px",
+          backgroundColor: hasKey ? "var(--surface-green)" : "var(--surface-alt)",
+          border: `1px solid ${hasKey ? "var(--border-green)" : "var(--border)"}`,
+          fontSize: "12.5px",
+          color: hasKey ? "var(--green)" : "var(--text-secondary)",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "8px",
+        }}
+      >
+        {hasKey ? (
+          <span>✓ <strong>Gemini AI Key Active</strong> — tailored answers enabled (stored in this browser session only).</span>
+        ) : (
+          <>
+            <span>
+              <strong>Standard Monograph Mode:</strong> Answers use fixed monograph &amp; interaction templates. Add a free Gemini API key for custom question-specific answers.
+            </span>
+            {!showKeyInput ? (
+              <button
+                type="button"
+                onClick={() => setShowKeyInput(true)}
+                style={{
+                  backgroundColor: "var(--card-bg)",
+                  color: "var(--blue)",
+                  border: "1px solid var(--blue-border)",
+                  borderRadius: "6px",
+                  padding: "4px 10px",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                + Add Gemini Key
+              </button>
+            ) : (
+              <form onSubmit={handleSaveInlineKey} style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+                <input
+                  type="password"
+                  value={inlineKey}
+                  onChange={(e) => setInlineKey(e.target.value)}
+                  placeholder="Paste AIzaSy... key"
+                  aria-label="Gemini API key"
+                  style={{
+                    padding: "5px 10px",
+                    borderRadius: "6px",
+                    border: "1px solid var(--border)",
+                    fontSize: "12px",
+                    backgroundColor: "var(--card-bg)",
+                    color: "var(--text-primary)",
+                  }}
+                />
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  style={{ padding: "5px 12px", fontSize: "12px", minHeight: "30px" }}
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowKeyInput(false)}
+                  style={{ background: "none", border: "none", fontSize: "12px", color: "var(--text-muted)", cursor: "pointer" }}
+                >
+                  Cancel
+                </button>
+              </form>
+            )}
+          </>
+        )}
       </div>
 
       {/* Suggested Questions */}

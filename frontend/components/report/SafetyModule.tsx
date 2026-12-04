@@ -1,6 +1,8 @@
-import React from "react";
+"use client";
+
+import React, { useState } from "react";
 import { IcoShield } from "../Icons";
-import StructuredText from "./StructuredText";
+import { simplifyClinicalItems, simplifyPurposeSummary } from "@/lib/clinicalSimplifier";
 
 export interface SafetyProfile {
   purpose_summary: string;
@@ -14,10 +16,29 @@ interface SafetyModuleProps {
 }
 
 export default function SafetyModule({ profile }: SafetyModuleProps) {
+  const [showFullDetails, setShowFullDetails] = useState(false);
+
+  const { points: purposePoints, genericNote } = simplifyPurposeSummary(profile.purpose_summary);
+  const simpleContraindications = simplifyClinicalItems(profile.contraindications, 5);
+  const simplePrecautions = simplifyClinicalItems(profile.precautions, 5);
+  const simpleSideEffects = simplifyClinicalItems(profile.adverse_effects, 5);
+
+  const displayedContraindications = showFullDetails
+    ? profile.contraindications
+    : simpleContraindications;
+  const displayedPrecautions = showFullDetails ? profile.precautions : simplePrecautions;
+  const displayedSideEffects = showFullDetails ? profile.adverse_effects : simpleSideEffects;
+
+  const hasHiddenDetails =
+    profile.contraindications.length > simpleContraindications.length ||
+    profile.precautions.length > simplePrecautions.length ||
+    profile.adverse_effects.length > simpleSideEffects.length ||
+    profile.purpose_summary.length > 350;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-      {/* Neutral Clinical Purpose Summary */}
-      {profile.purpose_summary && (
+      {/* Clean Purpose Summary */}
+      {(purposePoints.length > 0 || profile.purpose_summary) && (
         <div
           style={{
             backgroundColor: "var(--card-bg)",
@@ -27,13 +48,60 @@ export default function SafetyModule({ profile }: SafetyModuleProps) {
             boxShadow: "var(--shadow-sm)",
           }}
         >
-          <h2 style={{ fontSize: "16px", fontWeight: 700, color: "var(--text-primary)", margin: "0 0 6px 0", display: "flex", alignItems: "center", gap: "8px" }}>
+          <h2
+            style={{
+              fontSize: "16px",
+              fontWeight: 700,
+              color: "var(--text-primary)",
+              margin: "0 0 10px 0",
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+            }}
+          >
             <IcoShield size={18} color="var(--blue)" />
             <span>What This Medicine Is Used For</span>
           </h2>
-          <div style={{ color: "var(--text-secondary)", fontSize: "14.5px", lineHeight: 1.6 }}>
-            <StructuredText text={profile.purpose_summary} />
-          </div>
+
+          {purposePoints.length > 0 && !showFullDetails ? (
+            <ul
+              style={{
+                paddingLeft: "20px",
+                margin: 0,
+                color: "var(--text-secondary)",
+                fontSize: "14px",
+                lineHeight: 1.6,
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              {purposePoints.map((pt, idx) => (
+                <li key={idx}>{pt}</li>
+              ))}
+            </ul>
+          ) : (
+            <p style={{ color: "var(--text-secondary)", fontSize: "14px", lineHeight: 1.6, margin: 0 }}>
+              {profile.purpose_summary}
+            </p>
+          )}
+
+          {genericNote && (
+            <div
+              style={{
+                marginTop: "12px",
+                padding: "8px 12px",
+                borderRadius: "8px",
+                backgroundColor: "var(--surface-blue)",
+                border: "1px solid var(--blue-border)",
+                color: "var(--blue)",
+                fontSize: "13px",
+                fontWeight: 500,
+              }}
+            >
+              <strong>Generic Availability:</strong> {genericNote}
+            </div>
+          )}
         </div>
       )}
 
@@ -46,75 +114,92 @@ export default function SafetyModule({ profile }: SafetyModuleProps) {
           border: "1px solid var(--border-red)",
         }}
       >
-        <h3
+        <div
           style={{
-            fontSize: "18px",
-            fontWeight: 700,
-            color: "var(--red)",
-            margin: "0 0 16px 0",
             display: "flex",
+            justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
             gap: "10px",
+            marginBottom: "16px",
           }}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-            <line x1="12" y1="9" x2="12" y2="13" />
-            <line x1="12" y1="17" x2="12.01" y2="17" />
-          </svg>
-          <span>Safety Warnings &amp; Precautions</span>
-        </h3>
+          <h3
+            style={{
+              fontSize: "18px",
+              fontWeight: 700,
+              color: "var(--red)",
+              margin: 0,
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            <span>Safety Warnings &amp; Precautions</span>
+          </h3>
+
+          {hasHiddenDetails && (
+            <button
+              type="button"
+              onClick={() => setShowFullDetails((prev) => !prev)}
+              style={{
+                backgroundColor: "var(--card-bg)",
+                color: "var(--text-primary)",
+                border: "1px solid var(--border)",
+                borderRadius: "6px",
+                padding: "4px 10px",
+                fontSize: "12px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {showFullDetails ? "Show Simplified View" : "Show Full Technical Label"}
+            </button>
+          )}
+        </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: "24px" }}>
-          {profile.contraindications.length > 0 && (
+          {displayedContraindications.length > 0 && (
             <div style={{ flex: "1 1 280px" }}>
               <h4 style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--red)", textTransform: "uppercase", letterSpacing: "0.05em", margin: "0 0 8px 0" }}>
                 Do Not Use If (Contraindications)
               </h4>
               <ul style={{ paddingLeft: "20px", margin: 0, color: "var(--text-primary)", fontSize: "14px", lineHeight: 1.55, display: "flex", flexDirection: "column", gap: "6px" }}>
-                {profile.contraindications.map((item, idx) => (
+                {displayedContraindications.map((item, idx) => (
                   <li key={idx}>{item}</li>
                 ))}
               </ul>
             </div>
           )}
 
-          {profile.precautions.length > 0 && (
+          {displayedPrecautions.length > 0 && (
             <div style={{ flex: "1 1 280px" }}>
               <h4 style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--red)", textTransform: "uppercase", letterSpacing: "0.05em", margin: "0 0 8px 0" }}>
                 Key Precautions
               </h4>
               <ul style={{ paddingLeft: "20px", margin: 0, color: "var(--text-primary)", fontSize: "14px", lineHeight: 1.55, display: "flex", flexDirection: "column", gap: "6px" }}>
-                {profile.precautions.map((item, idx) => (
+                {displayedPrecautions.map((item, idx) => (
                   <li key={idx}>{item}</li>
                 ))}
               </ul>
             </div>
           )}
 
-          {profile.adverse_effects.length > 0 && (
+          {displayedSideEffects.length > 0 && (
             <div style={{ flex: "1 1 100%", marginTop: "4px" }}>
               <h4 style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--red)", textTransform: "uppercase", letterSpacing: "0.05em", margin: "0 0 8px 0" }}>
                 Possible Side Effects
               </h4>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                {profile.adverse_effects.map((item, idx) => (
-                  <span
-                    key={idx}
-                    style={{
-                      backgroundColor: "var(--card-bg)",
-                      color: "var(--text-primary)",
-                      padding: "4px 10px",
-                      borderRadius: "6px",
-                      fontSize: "12.5px",
-                      fontWeight: 500,
-                      border: "1px solid var(--border-red)",
-                    }}
-                  >
-                    {item}
-                  </span>
+              <ul style={{ paddingLeft: "20px", margin: 0, color: "var(--text-primary)", fontSize: "14px", lineHeight: 1.55, display: "flex", flexDirection: "column", gap: "6px" }}>
+                {displayedSideEffects.map((item, idx) => (
+                  <li key={idx}>{item}</li>
                 ))}
-              </div>
+              </ul>
             </div>
           )}
         </div>
