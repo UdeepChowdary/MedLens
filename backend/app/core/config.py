@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     FEEDBACK_STORAGE_BACKEND: str = "auto"
     REDIS_URL: Optional[str] = None
     RUN_MIGRATIONS_ON_STARTUP: bool = False
+    DEFER_STARTUP_INIT: bool = False
     ANONYMOUS_SCAN_TTL_DAYS: int = 7
     FIREBASE_PROJECT_ID: str = "medlens-8e318"
     ALLOW_DEFAULT_SESSION_FALLBACK: bool = True

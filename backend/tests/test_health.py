@@ -93,3 +93,30 @@ def test_readiness_error_does_not_leak_exception_details(monkeypatch) -> None:
     assert payload["checks"]["database"] == {"status": "error"}
     assert "secret_pass" not in resp.body.decode("utf-8")
     assert "internal-host" not in resp.body.decode("utf-8")
+
+
+def test_deferred_startup_unblocks_health_probe(monkeypatch) -> None:
+    """Verifies DEFER_STARTUP_INIT allows /api/v1/health to respond immediately while init runs."""
+    import asyncio
+    import threading
+    from app import main as app_main
+
+    gate = threading.Event()
+    finished = threading.Event()
+
+    async def slow_init() -> None:
+        while not gate.is_set():
+            await asyncio.sleep(0.01)
+        finished.set()
+
+    monkeypatch.setattr(app_main.settings, "DEFER_STARTUP_INIT", True)
+    monkeypatch.setattr(app_main, "_initialize_runtime_state", slow_init)
+
+    deferred_app = app_main.create_application()
+    with TestClient(deferred_app) as test_client:
+        health_res = test_client.get("/api/v1/health")
+        assert health_res.status_code == 200
+        assert not finished.is_set()
+        gate.set()
+
+    assert deferred_app.state.startup_task is None

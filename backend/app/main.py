@@ -32,9 +32,8 @@ def _run_alembic_upgrade() -> None:
     command.upgrade(cfg, "head")
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Initializes database schema, seeds catalog, syncs RAG store, and disposes engines on shutdown."""
+async def _initialize_runtime_state() -> None:
+    """Runs schema migrations/creation, catalog & RAG seeding, expired cleanup, and optional OCR warm-up."""
     try:
         is_memory_sqlite = ":memory:" in settings.DATABASE_URL
         if getattr(settings, "RUN_MIGRATIONS_ON_STARTUP", False) and not is_memory_sqlite:
@@ -74,11 +73,31 @@ async def lifespan(app: FastAPI):
             warmed = await asyncio.to_thread(OCRDispatcher().prewarm)
             logger.info("OCR prewarm completed for engines: %s", warmed)
         logger.info("Database schemas, seed monographs, and RAG vector store verified.")
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         logger.warning(f"Database auto-initialization warning: {exc}")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Initializes database schema, seeds catalog, syncs RAG store, and disposes engines on shutdown."""
+    startup_task: Optional[asyncio.Task] = None
+    if getattr(settings, "DEFER_STARTUP_INIT", False):
+        startup_task = asyncio.create_task(_initialize_runtime_state())
+    else:
+        await _initialize_runtime_state()
+    app.state.startup_task = startup_task
     try:
         yield
     finally:
+        if startup_task is not None and not startup_task.done():
+            startup_task.cancel()
+            try:
+                await startup_task
+            except asyncio.CancelledError:
+                pass
+        app.state.startup_task = None
         try:
             await engine.dispose()
         except Exception:
@@ -179,6 +198,17 @@ def create_application() -> FastAPI:
         ctx_token = request_id_ctx.set(req_id)
         start_time = time.perf_counter()
         try:
+            startup_task = getattr(app.state, "startup_task", None)
+            health_prefix = f"{settings.API_V1_STR}/health"
+            if (
+                startup_task is not None
+                and not startup_task.done()
+                and not request.url.path.startswith(health_prefix)
+            ):
+                try:
+                    await asyncio.shield(startup_task)
+                except Exception:
+                    pass
             try:
                 response = await call_next(request)
             except Exception:
