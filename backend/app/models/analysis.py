@@ -59,7 +59,7 @@ class AnalysisSource(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     analysis_id: Mapped[str] = mapped_column(String(36), ForeignKey("analyses.id", ondelete="CASCADE"), nullable=False)
-    source_id: Mapped[str] = mapped_column(String(36), ForeignKey("sources.id", ondelete="CASCADE"), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(128), ForeignKey("sources.id", ondelete="CASCADE"), nullable=False)
     query_metadata: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Relationships
