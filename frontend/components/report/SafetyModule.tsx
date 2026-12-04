@@ -1,5 +1,6 @@
 import React from "react";
 import { IcoShield } from "../Icons";
+import StructuredText from "./StructuredText";
 
 export interface SafetyProfile {
   purpose_summary: string;
@@ -30,9 +31,9 @@ export default function SafetyModule({ profile }: SafetyModuleProps) {
             <IcoShield size={18} color="var(--blue)" />
             <span>What This Medicine Is Used For</span>
           </h2>
-          <p style={{ color: "var(--text-secondary)", fontSize: "14.5px", lineHeight: 1.6, margin: 0 }}>
-            {profile.purpose_summary}
-          </p>
+          <div style={{ color: "var(--text-secondary)", fontSize: "14.5px", lineHeight: 1.6 }}>
+            <StructuredText text={profile.purpose_summary} />
+          </div>
         </div>
       )}
 

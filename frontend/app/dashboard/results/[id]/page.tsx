@@ -12,6 +12,7 @@ import AIStreamingConsultant from "@/components/report/AIStreamingConsultant";
 import VoiceReadout from "@/components/results/VoiceReadout";
 import SaltConfirmationBar from "@/components/report/SaltConfirmationBar";
 import { ScrollReveal } from "@/components/ScrollReveal";
+import { downloadStructuredReport } from "@/lib/reportExport";
 import { useAuth } from "@/context/AuthContext";
 import { getAnalysis, checkInteractions, AnalysisResponse, InteractionRecord } from "@/lib/api";
 import {
@@ -254,32 +255,40 @@ export default function ResultsPage() {
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => window.print()}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  backgroundColor: "var(--card-bg)",
-                  color: "var(--text-primary)",
-                  padding: "8px 16px",
-                  minHeight: "44px",
-                  borderRadius: "8px",
-                  border: "1px solid var(--border)",
-                  fontWeight: 600,
-                  fontSize: "13.5px",
-                  cursor: "pointer",
-                  boxShadow: "var(--shadow-sm)",
-                }}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span>Print / Export PDF</span>
-              </button>
+              {report && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadStructuredReport(report, {
+                      allergyMatches: matchedAllergies,
+                      duplicateSalts,
+                      medInteractions,
+                    })
+                  }
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    backgroundColor: "var(--card-bg)",
+                    color: "var(--text-primary)",
+                    padding: "8px 16px",
+                    minHeight: "44px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--border)",
+                    fontWeight: 600,
+                    fontSize: "13.5px",
+                    cursor: "pointer",
+                    boxShadow: "var(--shadow-sm)",
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span>Download Report</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -556,7 +565,7 @@ export default function ResultsPage() {
                     Need to compare substitutes or check another strip?
                   </h3>
                   <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0 }}>
-                    Show this printed summary to your pharmacist or doctor before changing medications.
+                    Show this downloaded summary to your pharmacist or doctor before changing medications.
                   </p>
                 </div>
                 <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>

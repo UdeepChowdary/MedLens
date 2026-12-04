@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import StructuredText from "./StructuredText";
 import {
   streamChat,
   ChatStreamPayload,
@@ -450,8 +451,8 @@ export default function AIStreamingConsultant({
             </div>
           )}
 
-          <div style={{ whiteSpace: "pre-wrap" }}>
-            {answerText}
+          <div>
+            <StructuredText text={answerText} />
             {isStreaming && (
               <span
                 aria-hidden="true"
