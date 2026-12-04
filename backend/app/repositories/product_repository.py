@@ -1,7 +1,7 @@
 """Repository handling Product and ProductIngredient database queries."""
 
 from typing import List, Optional
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -14,6 +14,13 @@ class ProductRepository:
 
     def __init__(self, session: AsyncSession):
         self.session = session
+
+    def _is_postgres(self) -> bool:
+        try:
+            bind = self.session.get_bind()
+            return bind is not None and bind.dialect.name == "postgresql"
+        except Exception:
+            return False
 
     async def get_by_id(self, product_id: str) -> Optional[Product]:
         """Fetches product by ID or normalized slug with eager loading."""
@@ -45,21 +52,27 @@ class ProductRepository:
     async def search(self, query: str, limit: int = 10) -> List[Product]:
         """Performs case-insensitive search on brand names and active ingredient names."""
         from app.models.product import Ingredient
-        escaped = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        cleaned = query.strip()
+        escaped = cleaned.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        match_expr = (Product.brand_name.ilike(f"%{escaped}%", escape="\\")) | (
+            Ingredient.preferred_name.ilike(f"%{escaped}%", escape="\\")
+        )
+        if self._is_postgres() and len(cleaned) >= 3:
+            match_expr = match_expr | Product.brand_name.bool_op("%")(cleaned)
+
         stmt = (
             select(Product)
             .outerjoin(Product.compositions)
             .outerjoin(ProductIngredient.ingredient)
-            .where(
-                (Product.brand_name.ilike(f"%{escaped}%", escape="\\"))
-                | (Ingredient.preferred_name.ilike(f"%{escaped}%", escape="\\"))
-            )
+            .where(match_expr)
             .options(
                 selectinload(Product.compositions).selectinload(ProductIngredient.ingredient)
             )
             .distinct()
-            .limit(limit)
         )
+        if self._is_postgres() and len(cleaned) >= 3:
+            stmt = stmt.order_by(func.similarity(Product.brand_name, cleaned).desc())
+        stmt = stmt.limit(limit)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
@@ -83,6 +96,7 @@ class ProductRepository:
         """Indexed candidate lookup by brand tokens or linked ingredient IDs (avoids full-table scan)."""
         conditions = []
         seen_tokens = set()
+        use_trgm = self._is_postgres()
         for raw_tok in tokens:
             tok = raw_tok.strip()
             if len(tok) < 3 or tok.lower() in seen_tokens:
@@ -90,6 +104,8 @@ class ProductRepository:
             seen_tokens.add(tok.lower())
             escaped = tok.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             conditions.append(Product.brand_name.ilike(f"%{escaped}%", escape="\\"))
+            if use_trgm and len(tok) >= 4:
+                conditions.append(Product.brand_name.bool_op("%")(tok))
             if len(seen_tokens) >= 12:
                 break
 

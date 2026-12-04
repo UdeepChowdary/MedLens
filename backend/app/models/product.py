@@ -7,9 +7,11 @@ from sqlalchemy import (
     Column,
     Float,
     ForeignKey,
+    Index,
     String,
     Text,
     UniqueConstraint,
+    true as sa_true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.session import Base
@@ -18,6 +20,14 @@ from app.database.session import Base
 class Product(Base):
     """Commercial pharmaceutical presentation in a defined market."""
     __tablename__ = "products"
+    __table_args__ = (
+        Index(
+            "ix_products_brand_trgm",
+            "brand_name",
+            postgresql_using="gin",
+            postgresql_ops={"brand_name": "gin_trgm_ops"},
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     brand_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
@@ -27,6 +37,7 @@ class Product(Base):
     release_type: Mapped[str] = mapped_column(String(50), default="Immediate Release")
     country_code: Mapped[str] = mapped_column(String(10), default="IN")
     status: Mapped[str] = mapped_column(String(50), default="approved")
+    is_curated: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true(), nullable=False)
 
     # Relationships
     compositions: Mapped[List["ProductIngredient"]] = relationship(

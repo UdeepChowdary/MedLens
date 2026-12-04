@@ -83,6 +83,9 @@ def test_alembic_upgrade_head_zero_drift_and_crud(monkeypatch: pytest.MonkeyPatc
                     missing = expected_tables - tables
                     assert not missing, f"Missing tables after Alembic upgrade head: {sorted(missing)}"
 
+                    prod_indexes = {idx["name"] for idx in inspector.get_indexes("products")}
+                    assert "ix_products_brand_trgm" in prod_indexes
+
                 await conn.run_sync(_inspect_schema)
 
             session_factory = async_sessionmaker(bind=pg_engine, class_=AsyncSession, expire_on_commit=False)

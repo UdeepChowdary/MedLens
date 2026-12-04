@@ -215,17 +215,28 @@ class ClinicalAgentService:
         )
 
     async def _extract_db_drug_candidates(self, query_text: str) -> List[str]:
-        """Dynamically resolves mentioned brands/salts/aliases from DB instead of a static list."""
+        """Dynamically resolves mentioned brands/salts/aliases via indexed DB lookup."""
         from sqlalchemy import select
-        from app.models.product import Product, Ingredient, IngredientAlias
+        from app.models.product import Ingredient, IngredientAlias
+        from app.repositories.product_repository import ProductRepository
 
         lower = query_text.lower()
         terms: List[Tuple[str, str]] = []
         try:
-            prod_rows = (await self.db.execute(select(Product.brand_name))).scalars().all()
+            words = re.findall(r"[a-zA-Z0-9\-]+", query_text)
+            query_tokens = [w for w in words if len(w) >= 3]
+            for i in range(len(words) - 1):
+                pair = f"{words[i]} {words[i + 1]}"
+                if len(pair) >= 4:
+                    query_tokens.append(pair)
+
+            prod_candidates = await ProductRepository(self.db).find_matching_candidates(
+                tokens=query_tokens, limit=25
+            )
+            prod_rows = [p.brand_name for p in prod_candidates]
             ing_rows = (await self.db.execute(select(Ingredient.preferred_name))).scalars().all()
             alias_rows = (await self.db.execute(select(IngredientAlias.alias_text))).scalars().all()
-            for name in list(prod_rows) + list(ing_rows) + list(alias_rows):
+            for name in prod_rows + list(ing_rows) + list(alias_rows):
                 if name and len(name.strip()) >= 3:
                     terms.append((name.strip().lower(), name.strip()))
         except Exception:

@@ -369,10 +369,12 @@ class ClinicalVectorStore:
                 online_embedding=v768,
             )
 
-        # 2. Index Commercial Products + Compositions
+        # 2. Index Curated Commercial Products + Compositions (bulk-imported brands stay DB-only)
         prod_map: Dict[str, Product] = {}
         prod_res = await session.execute(
-            select(Product).options(selectinload(Product.compositions).selectinload(ProductIngredient.ingredient))
+            select(Product)
+            .where(Product.is_curated.is_(True))
+            .options(selectinload(Product.compositions).selectinload(ProductIngredient.ingredient))
         )
         for prod in prod_res.scalars().all():
             prod_map[prod.id] = prod
