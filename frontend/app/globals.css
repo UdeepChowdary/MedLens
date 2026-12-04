@@ -7,6 +7,11 @@
    ============================================================ */
 
 :root {
+  /* Typography Font Stacks */
+  --font-plus-jakarta: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-ibm-plex: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-jetbrains-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
   /* Core Brand Colors */
   --blue:           #2563EB;
   --blue-hover:     #1D4ED8;
