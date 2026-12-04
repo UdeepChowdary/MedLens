@@ -80,6 +80,35 @@ async def test_reference_cache_invalidation(db_session):
 
 
 @pytest.mark.asyncio
+async def test_reference_cache_cleanup_expired(db_session):
+    """Verifies cleanup_expired purges expired rows while retaining active entries."""
+    cache = ReferenceCache(session=db_session)
+    active_data = ReferenceData(
+        source_name="PubChem",
+        source_url="https://pubchem.ncbi.nlm.nih.gov/compound/1983",
+        source_id="CID-1983",
+        jurisdiction="GLOBAL",
+        canonical_name="Paracetamol",
+    )
+    expired_data = ReferenceData(
+        source_name="PubChem",
+        source_url="https://pubchem.ncbi.nlm.nih.gov/compound/3672",
+        source_id="CID-3672",
+        jurisdiction="GLOBAL",
+        canonical_name="Ibuprofen",
+    )
+
+    await cache.set("pubchem", "cleanup-active-paracetamol", active_data, ttl_days=7)
+    await cache.set("pubchem", "cleanup-expired-ibuprofen", expired_data, ttl_days=-1)
+
+    removed = await cache.cleanup_expired()
+    assert removed >= 1
+    assert await cache.get("pubchem", "cleanup-active-paracetamol") is not None
+    assert await cache.get("pubchem", "cleanup-expired-ibuprofen") is None
+    await cache.invalidate("pubchem", "cleanup-active-paracetamol")
+
+
+@pytest.mark.asyncio
 async def test_openfda_adapter_parsing():
     """Verifies openFDA JSON parsing of indications, boxed warnings, and precautions."""
     mock_response_data = {

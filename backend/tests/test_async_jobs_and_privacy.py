@@ -72,3 +72,50 @@ def test_async_scan_background_failure_emits_failed_stage_via_sse_and_status(cli
     assert status_res.json()["stage"] == "failed"
     assert status_res.json()["status"] == "failed"
     assert status_res.json()["error_detail"]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_scan_burst_isolates_sessions() -> None:
+    """Verifies concurrent /analyses uploads succeed cleanly and preserve strict session ownership."""
+    import asyncio
+    import io
+    import httpx
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), color=(255, 255, 255)).save(buf, format="PNG")
+    valid_png = buf.getvalue()
+
+    app = create_application()
+    transport = httpx.ASGITransport(app=app)
+    sessions = [f"sess-burst-{i}-{uuid.uuid4().hex[:8]}" for i in range(4)]
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as async_client:
+        responses = await asyncio.gather(
+            *[
+                async_client.post(
+                    "/api/v1/analyses",
+                    files={"file": (f"strip_{i}.png", valid_png, "image/png")},
+                    headers={"X-Session-ID": sess, "X-OCR-Engine": "mock"},
+                )
+                for i, sess in enumerate(sessions)
+            ]
+        )
+
+        assert all(res.status_code == 202 for res in responses)
+        scan_ids = [res.json()["analysis_id"] for res in responses]
+        assert len(set(scan_ids)) == len(sessions)
+
+        for idx, (scan_id, owner_sess) in enumerate(zip(scan_ids, sessions)):
+            owner_get = await async_client.get(
+                f"/api/v1/analyses/{scan_id}",
+                headers={"X-Session-ID": owner_sess},
+            )
+            assert owner_get.status_code == 200
+
+            other_sess = sessions[(idx + 1) % len(sessions)]
+            cross_get = await async_client.get(
+                f"/api/v1/analyses/{scan_id}",
+                headers={"X-Session-ID": other_sess},
+            )
+            assert cross_get.status_code == 403

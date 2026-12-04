@@ -120,6 +120,26 @@ def test_alembic_upgrade_head_zero_drift_and_crud(monkeypatch: pytest.MonkeyPatc
                     {"aid": analysis_id},
                 )
                 assert deleted_check.scalar_one() == 0
+
+                # Verify UTC-aware ReferenceCache operations succeed on PostgreSQL TIMESTAMPTZ
+                from app.services.references.base import ReferenceData
+                from app.services.references.cache import ReferenceCache
+
+                pg_cache = ReferenceCache(session=session)
+                sample_ref = ReferenceData(
+                    source_name="PubChem",
+                    source_url="https://pubchem.ncbi.nlm.nih.gov/compound/1983",
+                    source_id="CID-1983",
+                    jurisdiction="GLOBAL",
+                    canonical_name="Paracetamol",
+                )
+                await pg_cache.set("pubchem", "pg-tz-active", sample_ref, ttl_days=7)
+                await pg_cache.set("pubchem", "pg-tz-expired", sample_ref, ttl_days=-1)
+                purged = await pg_cache.cleanup_expired()
+                assert purged >= 1
+                assert await pg_cache.get("pubchem", "pg-tz-active") is not None
+                assert await pg_cache.get("pubchem", "pg-tz-expired") is None
+                assert await pg_cache.invalidate("pubchem", "pg-tz-active") is True
         finally:
             await pg_engine.dispose()
 
