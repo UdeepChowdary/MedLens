@@ -1,6 +1,7 @@
 """Tesseract OCR engine adapter using pytesseract."""
 
 import io
+import os
 import time
 from typing import Dict, List, Optional, Tuple
 import numpy as np
@@ -52,14 +53,16 @@ class TesseractOCREngine(BaseOCREngine):
             return 0
 
     def _run_tesseract_pass(
-        self, pil_image: Image.Image, psm: int
+        self, pil_image: Image.Image, psm: int, timeout: int = 45
     ) -> Tuple[List[OCRLine], float, int]:
         """Executes a single Tesseract image_to_data pass and returns (lines, mean_conf, token_count)."""
         import pytesseract
 
+        # Prevent OpenMP thread thrashing in CPU-throttled containers (e.g. Render 0.1 vCPU)
+        os.environ.setdefault("OMP_THREAD_LIMIT", "1")
         config = f"--oem {self._oem} --psm {psm}"
         data = pytesseract.image_to_data(
-            pil_image, config=config, output_type=pytesseract.Output.DICT, timeout=30
+            pil_image, config=config, output_type=pytesseract.Output.DICT, timeout=timeout
         )
 
         lines_map: Dict[tuple, List[OCRToken]] = {}
@@ -145,6 +148,14 @@ class TesseractOCREngine(BaseOCREngine):
         token_count = sum(len(line.tokens or []) for line in merged)
         return merged, mean_conf, token_count
 
+    @staticmethod
+    def _downscale_for_retry(pil_image: Image.Image, max_dim: int = 1024) -> Image.Image:
+        """Creates a lightweight grayscale copy capped at max_dim for timeout-resilient retries."""
+        resized = pil_image.convert("L")
+        if max(resized.size) > max_dim:
+            resized.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+        return resized
+
     def extract_text(
         self,
         image_bytes: bytes,
@@ -160,10 +171,19 @@ class TesseractOCREngine(BaseOCREngine):
         if pil_image is None:
             pil_image = Image.open(io.BytesIO(image_bytes))
 
+        primary_timed_out = False
         try:
-            lines_out, mean_conf, token_count = self._run_tesseract_pass(pil_image, self._psm)
+            lines_out, mean_conf, token_count = self._run_tesseract_pass(pil_image, self._psm, timeout=45)
         except Exception as e:
-            raise RuntimeError(f"Tesseract OCR inference execution failed: {e}") from e
+            if "timeout" not in str(e).lower():
+                raise RuntimeError(f"Tesseract OCR inference execution failed: {e}") from e
+            primary_timed_out = True
+            try:
+                fast_img = self._downscale_for_retry(pil_image)
+                lines_out, mean_conf, token_count = self._run_tesseract_pass(fast_img, self._psm, timeout=30)
+                pil_image = fast_img
+            except Exception as retry_err:
+                raise RuntimeError(f"Tesseract OCR inference execution failed: {retry_err}") from retry_err
 
         best_score = self._score_pass(mean_conf, token_count)
 
@@ -183,7 +203,7 @@ class TesseractOCREngine(BaseOCREngine):
 
             for cand_img, cand_psm in candidates:
                 try:
-                    c_lines, c_conf, c_tokens = self._run_tesseract_pass(cand_img, cand_psm)
+                    c_lines, c_conf, c_tokens = self._run_tesseract_pass(cand_img, cand_psm, timeout=25)
                     c_score = self._score_pass(c_conf, c_tokens)
                     if c_tokens > 0 and (c_score > best_score or token_count == 0):
                         lines_out, mean_conf, token_count = c_lines, c_conf, c_tokens
@@ -191,13 +211,13 @@ class TesseractOCREngine(BaseOCREngine):
                 except Exception:
                     continue
         # Case 2: Blister strips scatter brand/composition across panels -> merge PSM 11 passes across frames
-        elif self._psm != 11 and (mean_conf < 0.78 or token_count < 30 or fallback_pil_image is not None):
+        elif not primary_timed_out and self._psm != 11 and (mean_conf < 0.78 or token_count < 30 or fallback_pil_image is not None):
             aux_images = [pil_image]
             if fallback_pil_image is not None and fallback_pil_image is not pil_image:
                 aux_images.append(fallback_pil_image)
             for aux_img in aux_images:
                 try:
-                    sparse_lines, _s_conf, s_tokens = self._run_tesseract_pass(aux_img, 11)
+                    sparse_lines, _s_conf, s_tokens = self._run_tesseract_pass(aux_img, 11, timeout=20)
                     if s_tokens > 0:
                         lines_out, mean_conf, token_count = self._merge_line_passes(lines_out, sparse_lines)
                 except Exception:

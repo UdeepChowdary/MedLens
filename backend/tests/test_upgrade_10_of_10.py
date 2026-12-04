@@ -105,6 +105,47 @@ def test_tesseract_low_conf_psm11_and_osd_retry(monkeypatch: pytest.MonkeyPatch)
     assert any("--psm 11" in c for c in calls)
 
 
+def test_tesseract_timeout_downscales_and_recovers(monkeypatch: pytest.MonkeyPatch):
+    """Verifies TesseractOCREngine retries on a downscaled grayscale image if primary pass times out."""
+    sizes = []
+
+    def fake_image_to_data(img, config="", output_type=None, timeout=45):
+        sizes.append((img.size, img.mode, timeout))
+        if len(sizes) == 1:
+            raise RuntimeError("Tesseract process timeout")
+        return {
+            "text": ["Dolo", "650", "mg"],
+            "conf": ["91", "93", "92"],
+            "left": [0, 60, 110],
+            "top": [0, 0, 0],
+            "width": [50, 40, 25],
+            "height": [20, 20, 20],
+            "block_num": [1, 1, 1],
+            "par_num": [1, 1, 1],
+            "line_num": [1, 1, 1],
+        }
+
+    fake_pytesseract = SimpleNamespace(
+        Output=SimpleNamespace(DICT="dict"),
+        image_to_data=fake_image_to_data,
+        image_to_osd=lambda *_a, **_kw: {"rotate": 0},
+        get_tesseract_version=lambda: "5.3.0",
+    )
+    monkeypatch.setitem(sys.modules, "pytesseract", fake_pytesseract)
+    monkeypatch.setattr(TesseractOCREngine, "is_available", lambda self: True)
+
+    large_buf = io.BytesIO()
+    Image.new("RGB", (1600, 1200), color="white").save(large_buf, format="PNG")
+    engine = TesseractOCREngine()
+    result = engine.extract_text(large_buf.getvalue())
+
+    assert "Dolo 650" in result.full_text
+    assert len(sizes) == 2
+    assert sizes[0][0] == (1600, 1200)
+    assert max(sizes[1][0]) <= 1024
+    assert sizes[1][1] == "L"
+
+
 def test_rule_extractor_fuzzy_rescue_and_verification_cap():
     """Verifies noisy OCR tokens like Paracetam0l are rescued via fuzzy matching without auto-VERIFIED."""
     extractor = RuleBasedExtractor()
