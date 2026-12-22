@@ -42,7 +42,7 @@ backend/data/
 
 ## 3. Annotation Schema & Token Labels
 
-Each medicine image corresponds to an individual `<image_id>.json` conforming to `PackagingAnnotationDoc` schema in [`app.schemas.dataset`](file:///C:/Users/udeep/OneDrive/Desktop/kalvium/projectFiles/MedLens/backend/app/schemas/dataset.py).
+Each medicine image corresponds to an individual `<image_id>.json` conforming to `PackagingAnnotationDoc` schema in [`app.schemas.dataset`](../backend/app/schemas/dataset.py).
 
 ### Entity Label Definitions
 
@@ -144,3 +144,53 @@ python -m tools.generate_dataset_report \
 | **Product Stratification** | Zero-leakage grouping by medicine family | **100% Automated** (`split_dataset.py`) |
 | **Quality Reporting** | Class balance & visual degradation statistics | **100% Automated** (`generate_dataset_report.py`) |
 | **Final Clinical Sign-Off** | Verifying clinical accuracy before Phase 4 | Human clinical lead sign-off |
+
+---
+
+## 6. Contributor Walkthrough: Submitting a New Packaging Sample
+
+Use this quick checklist to photograph, annotate, validate, and open a PR with a new medicine packaging sample.
+
+### 1. Photograph the Packaging (Avoiding Blister-Foil Glare)
+- **Use diffuse, indirect light:** Place the pack near a window with daylight or bounce light off a white sheet/diffuser. Turn **off** camera flash.
+- **Control reflections:** For reflective blister foil, tilt the camera slightly (about 10–15°) or shield overhead bulbs with paper so metallic highlights do not wash out printed ink. Keep the tilt small enough that text stays legible and record any glare/skew in `quality_flags`.
+- **Use a matte, neutral surface:** Lay the pack flat on dark matte paper (for silver/white foil) or light matte paper (for dark cartons) so edges and micro-text stand out.
+- **Capture both faces & full composition:** Take separate sharp, high-resolution photos of the front and back if both contain useful text (e.g., brand on front, composition on back), and avoid cropping or covering dosage/salt lines.
+- **Remove PHI:** Ensure no pharmacy patient stickers, handwritten names, or prescription slips appear in the frame.
+- Save the raw image under `backend/data/raw/<product_name>.<ext>` (lossless PNG or high-quality JPG) and initialize the draft JSON from `backend/`:
+  ```bash
+  cd backend
+  python -m tools.annotate init \
+    --image data/raw/<product_name>.jpg \
+    --product-family <family-slug> \
+    --packaging-type blister_foil \
+    --brand "<Brand Name>" \
+    --annotator "<your-handle>"
+  ```
+  Supported `packaging_type` values in [`backend/app/schemas/dataset.py`](../backend/app/schemas/dataset.py): `blister_foil`, `strip_pack`, `paper_box`, `bottle_label`, `tube`, `sachet`, `vial`.
+
+### 2. Complete the Required JSON Fields
+The annotation file (`backend/data/annotations/img-<stem>.json`) must match `PackagingAnnotationDoc` in [`backend/app/schemas/dataset.py`](../backend/app/schemas/dataset.py):
+
+| Scope | Required Fields | Notes |
+| :--- | :--- | :--- |
+| **Top level** | `image_metadata`, `transcription` | Verbatim reading-order transcript of all readable text. Defaults are provided for `schema_version` (`"1.0.0"`), `quality_flags`, `entities` (`[]`), `has_uncertainty` (`false`), and `review_status` (`"draft"`). |
+| **`image_metadata`** | `image_id`, `file_name`, `format`, `dimensions` (`width`, `height` > 0), `sha256` (64-char hex), `packaging_type`, `product_family`, `provenance` | `product_family` groups front/back photos of the same medicine so splits never leak across train/val/test. Optional: `image_side` (default `"back"`), `brand_name`, `manufacturer`. |
+| **`provenance`** | `source`, `license`, `annotator_id`, `date_annotated` | `date_annotated` must be ISO-8601. `verified_by_human` defaults to `false` until human clinical review. Optional: `notes`. |
+| **Each item in `entities`** | `label`, `raw_text`, `bbox` | `label` must be a `DatasetEntityLabel` enum value. `bbox` is `[ymin, xmin, ymax, xmax]` integers in `0..1000` with `ymin < ymax` and `xmin < xmax`. Optional: `normalized_value`, `char_span`. |
+
+If text is blurry, occluded, or unreadable, set `"has_uncertainty": true` and explain what is ambiguous in `"uncertainty_notes"` instead of guessing. Also set the matching booleans under `quality_flags` (`glare`, `blur`, `low_contrast`, `small_text`, `occlusion`) and `skew_angle` if rotated.
+
+### 3. Validate Locally
+From `backend/`, run the dataset validator before committing:
+```bash
+python -m tools.validate_dataset \
+  --annotations-dir data/annotations \
+  --raw-dir data/raw
+```
+Add `--splits-dir data/splits` if you also updated split manifests to check for product-family leakage, or `--skip-image-check` only when verifying JSON syntax/schema without raw files present. The command exits with status `0` only when there are zero `ERROR` items.
+
+### 4. Submit Your Pull Request
+- Commit only the new raw image(s) (with permissible licensing) and matching JSON annotation(s) — never commit patient data or unverified model guesses.
+- Keep all photos of the same `product_family` together and leave `review_status` as `"draft"` unless a human reviewer has verified the record.
+- Open a PR following [CONTRIBUTING.md](../CONTRIBUTING.md), include the output of `python -m tools.validate_dataset`, and link the related dataset issue.
