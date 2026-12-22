@@ -29,8 +29,10 @@ Every change must preserve MedLens's five core guarantees:
 
 ### 1. Fork & Clone
 
+Fork the repository on GitHub first, then clone your fork:
+
 ```bash
-git clone https://github.com/UdeepChowdary/MedLens.git
+git clone https://github.com/<your-username>/MedLens.git
 cd MedLens
 git checkout -b feat/your-change
 ```
