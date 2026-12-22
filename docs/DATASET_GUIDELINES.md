@@ -168,16 +168,19 @@ Use this quick checklist to photograph, annotate, validate, and open a PR with a
     --annotator "<your-handle>"
   ```
   Supported `packaging_type` values in [`backend/app/schemas/dataset.py`](../backend/app/schemas/dataset.py): `blister_foil`, `strip_pack`, `paper_box`, `bottle_label`, `tube`, `sachet`, `vial`.
+  > **Important:** `init` sets default `provenance.source` (`"MedLens Clinical Lab / Public Domain"`), `provenance.license` (`"CC-BY-4.0"`), and `image_side` (`"back"`). Edit `provenance.source` and `provenance.license` to match the photo's actual source and license, and update `image_side` (e.g., `"front"`) for non-back photos — the CLI has no flags for those fields.
 
-### 2. Complete the Required JSON Fields
+### 2. Complete the Required JSON Fields & Label Entities
 The annotation file (`backend/data/annotations/img-<stem>.json`) must match `PackagingAnnotationDoc` in [`backend/app/schemas/dataset.py`](../backend/app/schemas/dataset.py):
 
 | Scope | Required Fields | Notes |
 | :--- | :--- | :--- |
-| **Top level** | `image_metadata`, `transcription` | Verbatim reading-order transcript of all readable text. Defaults are provided for `schema_version` (`"1.0.0"`), `quality_flags`, `entities` (`[]`), `has_uncertainty` (`false`), and `review_status` (`"draft"`). |
-| **`image_metadata`** | `image_id`, `file_name`, `format`, `dimensions` (`width`, `height` > 0), `sha256` (64-char hex), `packaging_type`, `product_family`, `provenance` | `product_family` groups front/back photos of the same medicine so splits never leak across train/val/test. Optional: `image_side` (default `"back"`), `brand_name`, `manufacturer`. |
-| **`provenance`** | `source`, `license`, `annotator_id`, `date_annotated` | `date_annotated` must be ISO-8601. `verified_by_human` defaults to `false` until human clinical review. Optional: `notes`. |
-| **Each item in `entities`** | `label`, `raw_text`, `bbox` | `label` must be a `DatasetEntityLabel` enum value. `bbox` is `[ymin, xmin, ymax, xmax]` integers in `0..1000` with `ymin < ymax` and `xmin < xmax`. Optional: `normalized_value`, `char_span`. |
+| **Top level** | `image_metadata`, `transcription`, `schema_version`, `entities` | Verbatim reading-order transcript of all readable text. `schema_version` (`"1.0.0"`) and `entities` (`[]`) must be present in hand-written files because `validate_dataset` checks them without applying Pydantic defaults. Defaults apply to `quality_flags`, `has_uncertainty` (`false`), and `review_status` (`"draft"`). |
+| **`image_metadata`** | `image_id`, `file_name`, `format`, `dimensions` (`width`, `height` > 0), `sha256` (64-char hex), `packaging_type`, `product_family`, `provenance` | `product_family` groups front/back photos of the same medicine so splits never leak across train/val/test. Optional: `image_side` (defaults to `"back"` — set explicitly for `"front"` photos), `brand_name`, `manufacturer`. |
+| **`provenance`** | `source`, `license`, `annotator_id`, `date_annotated` | `date_annotated` must be ISO-8601. Edit `source` and `license` to reflect the real photo origin and permission terms. `verified_by_human` defaults to `false` until human clinical review. Optional: `notes`. |
+| **Each item in `entities`** | `label`, `raw_text`, `bbox` | `label` must be a `DatasetEntityLabel` enum value. `bbox` is `[ymin, xmin, ymax, xmax]` integers in `0..1000` with `ymin < ymax` and `xmin < xmax`. Optional: `normalized_value`, `char_span` (provide a matching transcription `char_span` for every entity intended for sequence labeling — `convert_doc_to_bio` skips entities without one). |
+
+Before validating, annotate all visible entities (ingredients, strengths, brand, dosage form, etc.) with their bounding boxes using `python -m tools.annotate add-entity` (or by editing `entities` directly) so the initialized `entities: []` list is not left empty.
 
 If text is blurry, occluded, or unreadable, set `"has_uncertainty": true` and explain what is ambiguous in `"uncertainty_notes"` instead of guessing. Also set the matching booleans under `quality_flags` (`glare`, `blur`, `low_contrast`, `small_text`, `occlusion`) and `skew_angle` if rotated.
 
@@ -188,9 +191,9 @@ python -m tools.validate_dataset \
   --annotations-dir data/annotations \
   --raw-dir data/raw
 ```
-Add `--splits-dir data/splits` if you also updated split manifests to check for product-family leakage, or `--skip-image-check` only when verifying JSON syntax/schema without raw files present. The command exits with status `0` only when there are zero `ERROR` items.
+Note that `validate_dataset` performs partial structural/rule checks rather than full Pydantic `PackagingAnnotationDoc` schema validation (for example, invalid `packaging_type` enum values are not checked by `--skip-image-check`). Add `--splits-dir data/splits` if you updated split manifests — it compares the declared `product_families` lists across splits, so confirm those lists match the included images and that each family stays in a single split. Use `--skip-image-check` only for quick checks without raw files present. The command exits with status `0` only when there are zero `ERROR` items.
 
 ### 4. Submit Your Pull Request
-- Commit only the new raw image(s) (with permissible licensing) and matching JSON annotation(s) — never commit patient data or unverified model guesses.
+- Commit only the new raw image(s) (with permissible licensing), matching JSON annotation(s), and any updated split manifests if you modified splits — never commit patient data or unverified model guesses.
 - Keep all photos of the same `product_family` together and leave `review_status` as `"draft"` unless a human reviewer has verified the record.
 - Open a PR following [CONTRIBUTING.md](../CONTRIBUTING.md), include the output of `python -m tools.validate_dataset`, and link the related dataset issue.
