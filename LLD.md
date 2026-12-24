@@ -53,7 +53,9 @@ classDiagram
 
     class TesseractOCREngine {
         +is_available() bool
-        +extract(image: np.ndarray) OCRResult
+        -_run_tesseract_pass(pil_image, psm, timeout)
+        -_downscale_for_retry(pil_image, max_dim=1024)
+        +extract_text(image_bytes, pil_image, fallback_pil_image) OCRResult
     }
 
     class PaddleOCREngine {
@@ -165,11 +167,16 @@ CREATE TABLE ingredients (
 CREATE TABLE products (
     id VARCHAR(36) PRIMARY KEY,
     brand_name VARCHAR(255) NOT NULL,
-    normalized_brand_name VARCHAR(255) NOT NULL,
-    dosage_form VARCHAR(128) NOT NULL,
     manufacturer VARCHAR(255) NULL,
-    country_code VARCHAR(8) NOT NULL DEFAULT 'IN'
+    dosage_form VARCHAR(100) NOT NULL,
+    route VARCHAR(50) NOT NULL DEFAULT 'Oral',
+    release_type VARCHAR(50) NOT NULL DEFAULT 'Immediate Release',
+    country_code VARCHAR(10) NOT NULL DEFAULT 'IN',
+    status VARCHAR(50) NOT NULL DEFAULT 'approved',
+    is_curated BOOLEAN NOT NULL DEFAULT true
 );
+-- Migration 006: CREATE EXTENSION IF NOT EXISTS pg_trgm;
+-- CREATE INDEX ix_products_brand_trgm ON products USING gin (brand_name gin_trgm_ops);
 
 -- SQL Feedback Fallback (FEEDBACK_STORAGE_BACKEND=sql|auto)
 CREATE TABLE feedback_records (

@@ -28,25 +28,26 @@ The Large Language Model (Google Gemini) is **never used as a factual knowledge 
 
        [ CLIENT APPLICATION TIER ]
          Next.js 16 (App Router, PWA) + React 19 + Firebase Auth + Client imageOptimizer (<=1600px)
-         Per-browser sess_<uuid> guest isolation + SaltConfirmationBar + 1-Click Daily Medications
+         Per-browser sess_<uuid> + SaltConfirmationBar + Simplified Safety Labels + jsPDF Report Export
                                        │
                                        │ HTTPS / TLS 1.3 (REST, Multipart & SSE /stream)
                                        ▼
        [ API GATEWAY & ORCHESTRATION TIER ]
-         FastAPI (Async ASGI) + Audit/Security Headers + Rate Limiter (Memory / Redis) + Optional Sentry
+         FastAPI (Async ASGI, DEFER_STARTUP_INIT) + Audit/Security Headers + Rate Limiter
                                        │
          ┌─────────────────────────────┼─────────────────────────────┐
          ▼                             ▼                             ▼
    [ Vision & OCR ]           [ Verification Pipeline ]     [ Clinical Personalization ]
    • OpenCV 25MP/Blur Check   • 3-Tier INN Normalizer       • Patient Profile Matcher
-   • Tesseract (Prod Default) • Rule Extractor (EXP/B.No/H) • Hybrid BM25 + Cosine RAG
-   • PaddleOCR (Optional)     • Inline PATCH /confirm       • Tool Calling & SSE Chat
+   • Tesseract (OMP=1, retry) • pg_trgm Brand Lookup (SQL)  • Hybrid BM25 + Cosine RAG
+   • PaddleOCR (Optional)     • Inline PATCH /confirm       • Tool Calling & BYOK Chat
          │                             │                             │
          └─────────────────────────────┼─────────────────────────────┘
                                        │
                                        ▼
-       [ PERSISTENCE & STORAGE TIER (Alembic 001-003 + Optional MongoDB/Redis) ]
-       ├── Relational (SQL): SQLAlchemy 2.0 (AsyncIO) ──▶ PostgreSQL 16 / SQLite (14 ORM Tables)
+       [ PERSISTENCE & STORAGE TIER (Alembic 001-006 + Optional MongoDB/Redis) ]
+       ├── Relational (SQL): SQLAlchemy 2.0 (AsyncIO) ──▶ PostgreSQL 16 (pg_trgm) / SQLite (14 ORM Tables)
+       ├── Offline Bulk Catalog: `backend/scripts/import_catalog.py` (`is_curated=False` keeps RAG bounded)
        ├── Feedback Storage: SQL (`feedback_records`) OR MongoDB (`scan_feedback` via FEEDBACK_STORAGE_BACKEND)
        └── Ephemeral State: Redis / Bounded In-Memory Rate Limits & UID Token Revocation Store
 ```
@@ -313,8 +314,8 @@ Additional supporting tables in `Base.metadata`: `ingredient_aliases`, `product_
   * Environment configuration: `NEXT_PUBLIC_API_URL` set to `https://medlens-backend-5iv4.onrender.com/api/v1`.
 * **Backend Tier (Render Containerized Docker via `render.yaml`):**
   * Non-root containerized FastAPI application (`backend/Dockerfile`, UID `1001`, default `PORT=8000` or platform-injected `$PORT`) running under Uvicorn ASGI server alongside managed PostgreSQL (`medlens-db`).
-  * System dependencies provisioned via Dockerfile (`libgl1`, `libglib2.0-0`, `tesseract-ocr`, `tesseract-ocr-eng`).
-  * Optimized for 512MB RAM container ceiling (`render.yaml`): `OCR_PRIMARY_ENGINE=tesseract`, `OCR_ENABLE_PADDLE=false` (avoids heavy `torch`/`paddleocr` loading), `FEEDBACK_STORAGE_BACKEND=sql`, `RUN_MIGRATIONS_ON_STARTUP=true` (advisory-locked Alembic), `LOG_FORMAT=json`, and `ALLOW_DEFAULT_SESSION_FALLBACK=false`.
+  * System dependencies provisioned via `backend/Dockerfile` (`libgl1`, `libglib2.0-0`, `tesseract-ocr`, `tesseract-ocr-eng`) installing from slim `backend/requirements-prod.txt` (`OMP_THREAD_LIMIT=1`).
+  * Optimized for 512MB RAM container ceiling (`render.yaml`): `OCR_PRIMARY_ENGINE=tesseract`, `OCR_ENABLE_PADDLE=false` (avoids heavy `torch`/`paddleocr` loading), `FEEDBACK_STORAGE_BACKEND=sql`, `RUN_MIGRATIONS_ON_STARTUP=true`, `DEFER_STARTUP_INIT=true` (so `/api/v1/health` responds immediately during cold wakes while DB init finishes in background), `LOG_FORMAT=json`, and `ALLOW_DEFAULT_SESSION_FALLBACK=false`.
   * Public URL: `https://medlens-backend-5iv4.onrender.com` with `/api/v1/health` liveness and `/api/v1/health/ready` readiness probes.
   * Anchored CORS policy configured from `settings.CORS_ORIGINS` (exact origins plus anchored subdomain patterns such as `https://*.vercel.app` and `https://*.onrender.com`; never bare `*` or `.*`).
   * Verified continuously by `.github/workflows/ci.yml` (`backend-tests` with `ocr_real`, `postgres-migrations` against `postgres:16`, `frontend-checks`, `e2e-playwright` + Axe WCAG 2.1 AA, and `docker-validation`).

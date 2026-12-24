@@ -138,7 +138,7 @@ MedLens operates strictly as an **educational, informational, and verification p
   * The generated report shall conform identically to the optical analysis schema (`AnalysisResponse`), eliminating OCR errors with an assigned optical confidence of $1.0$ while performing canonical INN normalization, boxed warning extraction, and personalized safety cross-checks.
 
 ### FR-2: Optical Character Recognition (OCR) Engine
-* **FR-2.1:** The system shall dispatch preprocessed images through a configurable OCR pipeline defaulting to lightweight **Tesseract-OCR** (`OCR_PRIMARY_ENGINE=tesseract`, `OCR_ENABLE_PADDLE=false`) in 512MB cloud containers, with optional **PaddleOCR** support when explicitly enabled (`OCR_ENABLE_PADDLE=true`).
+* **FR-2.1:** The system shall dispatch preprocessed images through a configurable OCR pipeline defaulting to lightweight **Tesseract-OCR** (`OCR_PRIMARY_ENGINE=tesseract`, `OCR_ENABLE_PADDLE=false`, `OMP_THREAD_LIMIT=1`) with sparse `--psm 11` multi-pass merging and automatic `1024px` grayscale downscaled retry on subprocess timeout in 512MB cloud containers, with optional **PaddleOCR** support when explicitly enabled (`OCR_ENABLE_PADDLE=true`).
 * **FR-2.2:** The OCR engine shall extract raw text lines along with token confidence scores ($0.0 - 1.0$) and execution provenance (`ocr_metadata`).
 * **FR-2.3:** The OCR post-processor shall reconstruct multi-line composition panels and support inline user correction (`PATCH /api/v1/analyses/{id}/confirm`) via `SaltConfirmationBar` without re-uploading images.
 
@@ -155,6 +155,7 @@ MedLens operates strictly as an **educational, informational, and verification p
   * **openFDA API:** Approved indications, warnings, boxed warnings, mechanism of action.
   * **PubChem:** Compound Identification (CID), IUPAC chemical structure, molecular weight.
   * **Indian Pharmacopoeia (IP) Monographs:** Regional standards, recommended OTC dosages, and storage conditions.
+* **FR-4.3:** Commercial brand lookups shall scale to large catalogs (10k–250k+ rows) via PostgreSQL `pg_trgm` trigram indexing (`ix_products_brand_trgm`) and offline bulk CSV ingestion (`backend/scripts/import_catalog.py` with `is_curated=False` to keep RAG memory bounded).
 
 ### FR-5: Clinical Verification Report Generation
 * **FR-5.1:** The system shall compile a structured verification report containing:
@@ -166,6 +167,7 @@ MedLens operates strictly as an **educational, informational, and verification p
   * Common & Serious Side Effects.
   * Multidimensional Confidence Score ($0 - 100\%$) indicating extraction and verification certainty.
 * **FR-5.2:** Every report shall display a permanent, unambiguous educational medical disclaimer.
+* **FR-5.3:** The report UI shall simplify verbose regulatory FDA/IUPAC strings into concise patient-friendly bullet points (`clinicalSimplifier.ts`, with an optional **Show Full Technical Label** toggle), render structured headings/lists (`StructuredText.tsx`), provide an inline **BYOK Gemini Key** prompt inside Q&A (`AIStreamingConsultant.tsx`), and support direct client-side **`.pdf` download** (`jsPDF` in `reportExport.ts`).
 
 ### FR-6: Therapeutic Brand Comparison & Substitution
 * **FR-6.1:** The system shall provide a "Compare by Disease / Indication" module.
