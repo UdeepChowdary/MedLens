@@ -4,6 +4,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { AccessibilityProvider } from "@/context/AccessibilityContext";
 import PwaManager from "@/components/PwaManager";
 import AccessibilityToolbar from "@/components/AccessibilityToolbar";
+import { BackendStatusProvider } from "@/context/BackendStatusContext";
 
 export const viewport: Viewport = {
   themeColor: "#2563EB",
@@ -76,9 +77,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <AuthProvider>
           <AccessibilityProvider>
-            {children}
-            <PwaManager />
-            <AccessibilityToolbar />
+            <BackendStatusProvider>
+              {children}
+              <PwaManager />
+              <AccessibilityToolbar />
+            </BackendStatusProvider>
           </AccessibilityProvider>
         </AuthProvider>
       </body>

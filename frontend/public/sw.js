@@ -37,9 +37,8 @@ self.addEventListener("install", (event) => {
       });
     })
   );
-  if (!self.registration.active) {
-    self.skipWaiting();
-  }
+  // Safe to activate immediately: App Router HTML/RSC is network-only and /_next/static/ is content-hashed.
+  self.skipWaiting();
 });
 
 // Allow client update banner to activate waiting service worker intentionally

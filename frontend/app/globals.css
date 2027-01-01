@@ -612,10 +612,12 @@ input, textarea, select {
 @media (min-width: 768px) {
   .mobile-only { display: none !important; }
   .desktop-only { display: flex !important; }
+  .backend-status-banner { position: sticky; top: 0; z-index: 30; }
 }
 @media (max-width: 767px) {
   .desktop-only { display: none !important; }
   .mobile-only { display: flex !important; }
+  .backend-status-banner { position: relative; z-index: 20; }
 }
 
 /* ── Print / PDF Export Styles ── */

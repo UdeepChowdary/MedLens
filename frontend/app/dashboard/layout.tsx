@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { IcoScan } from "@/components/Icons";
 import { Logo } from "@/components/Logo";
 import { useAuth } from "@/context/AuthContext";
+import BackendStatusBanner from "@/components/BackendStatusBanner";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -412,6 +413,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
           )}
         </div>
+
+        {/* Backend Cold-Start Wake-Up Status Banner */}
+        <BackendStatusBanner />
 
         {/* Page Content */}
         <main id="main-content" tabIndex={-1} style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>

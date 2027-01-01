@@ -18,11 +18,7 @@ for (const file of [swPath, pkgPath, manifestPath]) {
   }
 }
 
-const envSha = process.env.GITHUB_SHA || process.env.RENDER_GIT_COMMIT || process.env.VERCEL_GIT_COMMIT_SHA;
-if (envSha) {
-  hash.update(envSha);
-}
-
+// Hash only inputs that affect SW caching/manifest behavior so unrelated commits don't churn sw-version.js.
 const buildId = hash.digest("hex").slice(0, 12);
 const outPath = path.join(publicDir, "sw-version.js");
 fs.writeFileSync(outPath, `self.__MEDLENS_BUILD_HASH__ = "${buildId}";\n`, "utf8");

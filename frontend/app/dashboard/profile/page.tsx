@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { IcoShield } from "@/components/Icons";
 import { useAuth } from "@/context/AuthContext";
+import { useBackendStatus } from "@/context/BackendStatusContext";
 import {
   verifyGeminiKey,
   VerifyKeyResponse,
@@ -46,6 +47,7 @@ export default function ProfilePage() {
   const router = useRouter();
   const isOnline = useOnlineStatus();
   const { user, updateDisplayName, logout } = useAuth();
+  const { status: backendStatus, elapsedSeconds, progress, retry: retryBackendCheck } = useBackendStatus();
   const [fullName, setFullName] = useState("User");
   const [email, setEmail] = useState("user@medlens.health");
 
@@ -1129,6 +1131,156 @@ export default function ProfilePage() {
           {isSaving ? "Saving..." : "Save Profile Settings"}
         </button>
       </div>
+
+      {/* Backend Server Status */}
+      {(() => {
+        const badgeStyles =
+          backendStatus === "ready"
+            ? {
+                label: "Online",
+                bg: "var(--surface-green)",
+                color: "var(--green)",
+                border: "var(--border-green)",
+                detail: "API server is awake and ready for packaging scans.",
+              }
+            : backendStatus === "waking"
+              ? {
+                  label: `Waking up · ${elapsedSeconds}s`,
+                  bg: "var(--surface-amber)",
+                  color: "var(--amber)",
+                  border: "var(--border-amber)",
+                  detail: "Cold-starting on free-tier hosting (usually 40–60s). Scans will start automatically once ready.",
+                }
+              : backendStatus === "timeout"
+                ? {
+                    label: "Unreachable",
+                    bg: "var(--red-dim)",
+                    color: "var(--red)",
+                    border: "var(--border-red)",
+                    detail: `API server did not respond after ${elapsedSeconds}s. Please try again.`,
+                  }
+                : backendStatus === "offline"
+                  ? {
+                      label: "Offline",
+                      bg: "var(--surface-alt)",
+                      color: "var(--text-secondary)",
+                      border: "var(--border)",
+                      detail: "No internet connection detected. Reconnect to reach the API server.",
+                    }
+                  : {
+                      label: "Checking...",
+                      bg: "var(--surface-blue)",
+                      color: "var(--blue)",
+                      border: "var(--blue-border)",
+                      detail: "Checking live API server availability...",
+                    };
+
+        return (
+          <div
+            style={{
+              backgroundColor: "var(--card-bg)",
+              border: "1px solid var(--border)",
+              borderRadius: "16px",
+              padding: "24px",
+              marginBottom: "24px",
+              boxShadow: "var(--shadow-sm)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "8px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: 600, color: "var(--text-primary)", margin: 0 }}>
+                Backend Server Status
+              </h2>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <span
+                  role="status"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    fontSize: "12.5px",
+                    fontWeight: 600,
+                    padding: "4px 12px",
+                    borderRadius: "9999px",
+                    backgroundColor: badgeStyles.bg,
+                    color: badgeStyles.color,
+                    border: `1px solid ${badgeStyles.border}`,
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {(backendStatus === "waking" || backendStatus === "checking") && (
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: "11px",
+                        height: "11px",
+                        borderRadius: "50%",
+                        border: `2px solid ${badgeStyles.border}`,
+                        borderTopColor: badgeStyles.color,
+                        animation: "spin 0.85s linear infinite",
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
+                  <span>{badgeStyles.label}</span>
+                </span>
+
+                {(backendStatus === "ready" || backendStatus === "timeout") && (
+                  <button
+                    type="button"
+                    disabled={!isOnline}
+                    onClick={retryBackendCheck}
+                    style={{
+                      backgroundColor: "var(--surface)",
+                      color: "var(--text-primary)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "8px",
+                      padding: "6px 12px",
+                      fontSize: "12.5px",
+                      fontWeight: 600,
+                      cursor: isOnline ? "pointer" : "not-allowed",
+                      opacity: isOnline ? 1 : 0.55,
+                      minHeight: "34px",
+                    }}
+                  >
+                    {backendStatus === "timeout" ? "Retry" : "Check again"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <p style={{ fontSize: "14px", color: "var(--text-secondary)", lineHeight: "1.5", margin: 0 }}>
+              {badgeStyles.detail}
+            </p>
+
+            {backendStatus === "waking" && (
+              <div
+                role="progressbar"
+                aria-label="API server wake-up progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(progress)}
+                style={{
+                  marginTop: "14px",
+                  width: "100%",
+                  height: "4px",
+                  borderRadius: "9999px",
+                  backgroundColor: "rgba(180, 83, 9, 0.14)",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: `${progress}%`,
+                    height: "100%",
+                    backgroundColor: "var(--amber)",
+                    transition: "width 250ms linear",
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Privacy & Account Data Deletion */}
       <div
